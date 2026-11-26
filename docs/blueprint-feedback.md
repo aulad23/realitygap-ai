@@ -1,0 +1,17 @@
+# Feedback on "RealityGap AI – Codex Implementation Blueprint" (v1.0, 26 Nov 2026)
+
+## What the blueprint gets right
+- Evidence-first rule ("a conflict is not a falsehood") and the 6 neutral classifications — implemented as-is; they hold up well in practice.
+- Modular monolith + DB-backed job queue (no Redis/Celery) — sufficient for MVP; worker retry/requeue works.
+- SSRF section is strong; phase-by-phase sequence with exit conditions made parallel work possible.
+
+## Changes / additions recommended (based on research + building it)
+1. **PyMuPDF licence (AGPL-3.0)** — fine locally, but a hosted SaaS must open-source the whole service or buy a commercial licence. Recommend **pypdfium2** (Apache/BSD, comparable accuracy and speed) before public beta. PyMuPDF is isolated in `app/ingestion/pdf_extractor.py::_read_pdf` for an easy swap.
+2. **HTML extraction** — consider **trafilatura** (Apache-2.0, extracts main text + date/author/site) over raw BeautifulSoup; keep BS4 as fallback.
+3. **Missing from §8 security list**: decompression (gzip) bombs and stacked Content-Encoding — found and fixed in QA. Add to blueprint. Also add an upload request-size cap at the server/proxy level.
+4. **Layout preservation is a correctness requirement, not a detail** — collapsing PDF line breaks glued headings onto sentences and turned the blueprint's own battery example into "not comparable". Fixed; the blueprint should require extractors to preserve line/heading structure.
+5. **PDF CreationDate ≠ publication date** — currently used as `published_at` fallback; it reflects file creation and could cause misleading temporal results. Recommend labelling it `document_created_at` instead.
+6. **Golden dataset** — 20 cases is a minimum; 32 were built. Add real-world-style messy fixtures (multi-column PDFs, tables, cookie banners) before beta.
+7. **Stack versions (Nov 2026)**: FastAPI 0.165, Pydantic 2.14, SQLAlchemy 2.1, Next.js 16 (Turbopack default, `next lint` removed, async params), Tailwind 4 (CSS-first), Python 3.14 OK. Starlette deprecates httpx in TestClient → plan move to `httpx2`.
+8. **Future LLM adapter** — keep numeric/date comparison rule-based; use small local models only for claim extraction/matching (e.g. NLI cross-encoders, ~3B extractors via Ollama) behind the existing `ClaimExtractor` protocol, measured against the golden set.
+9. **Schedule** — the 4–8 week estimate is realistic for a solo dev; the hardest risk is indeed extraction coverage (known gaps: cross-sentence pronouns, active-voice objects, city/state geography, fiscal years).

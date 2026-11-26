@@ -1,0 +1,360 @@
+{
+  "description": "Hand-labelled synthetic golden cases for the RealityGap rule-based engine. 'expected' is the exact set of finding types (excluding 'unverified') produced for 'attribute'; 'expect_unverified' (optional) asserts presence/absence of an unverified finding for that attribute; 'expect_limitation_contains' (optional) must appear in a limitation of some finding for the attribute.",
+  "cases": [
+    {
+      "id": "conflict_weight_prose",
+      "category": "conflict",
+      "topic": "Acme Model X",
+      "attribute": "weight",
+      "sources": [
+        {"source_id": "A", "label": "Acme press kit", "chunks": [{"text": "The Acme Model X weighs 4.8 kg and costs $499."}]},
+        {"source_id": "B", "label": "Gadget Review", "chunks": [{"text": "Weighing in at 5.6 kg, the Model X is heavier than most rivals."}]}
+      ],
+      "expected": ["conflict"]
+    },
+    {
+      "id": "conflict_price_spec_vs_prose",
+      "category": "conflict",
+      "topic": "Acme Model X",
+      "attribute": "price",
+      "sources": [
+        {"source_id": "A", "label": "Spec sheet", "chunks": [{"text": "Price: $499\nColour: graphite", "section_title": "Acme Model X specifications"}]},
+        {"source_id": "B", "label": "Retail blog", "chunks": [{"text": "At launch the Model X is priced at $599, which surprised many buyers."}]}
+      ],
+      "expected": ["conflict"]
+    },
+    {
+      "id": "conflict_battery_capacity",
+      "category": "conflict",
+      "topic": "Acme Model X",
+      "attribute": "battery_capacity",
+      "sources": [
+        {"source_id": "A", "label": "Manufacturer page", "chunks": [{"text": "The Model X is our thinnest phone yet. It packs a 5,000 mAh battery."}]},
+        {"source_id": "B", "label": "Teardown lab", "chunks": [{"text": "Battery capacity: 4,500 mAh\nScreen size: 6.1 inches"}]}
+      ],
+      "expected": ["conflict"]
+    },
+    {
+      "id": "conflict_release_date",
+      "category": "conflict",
+      "topic": "Acme Model X",
+      "attribute": "release_date",
+      "sources": [
+        {"source_id": "A", "label": "Wiki", "chunks": [{"text": "The Model X was released on 10 April 2026 in a livestream."}]},
+        {"source_id": "B", "label": "News site", "chunks": [{"text": "Acme launched the Model X in June 2026 after several delays."}]}
+      ],
+      "expected": ["conflict"]
+    },
+    {
+      "id": "conflict_population",
+      "category": "conflict",
+      "topic": "Springfield",
+      "attribute": "population",
+      "sources": [
+        {"source_id": "A", "label": "City portal", "chunks": [{"text": "Springfield has a population of 167,000."}]},
+        {"source_id": "B", "label": "Travel guide", "chunks": [{"text": "The city is home to roughly 210,000 residents and two universities."}]}
+      ],
+      "expected": ["conflict"]
+    },
+    {
+      "id": "conflict_boolean_feature",
+      "category": "conflict",
+      "topic": "Acme Model X",
+      "attribute": "wireless_charging",
+      "sources": [
+        {"source_id": "A", "label": "Spec sheet", "chunks": [{"text": "Features\nWireless charging: Yes\nWater resistance: IP68"}]},
+        {"source_id": "B", "label": "Hands-on review", "chunks": [{"text": "Sadly, the Model X does not support wireless charging."}]}
+      ],
+      "expected": ["conflict"]
+    },
+    {
+      "id": "conflict_screen_size",
+      "category": "conflict",
+      "topic": "Acme Model X",
+      "attribute": "screen_size",
+      "sources": [
+        {"source_id": "A", "label": "Store listing", "chunks": [{"text": "The Model X comes with a 6.1-inch OLED display and 8 GB of RAM."}]},
+        {"source_id": "B", "label": "Comparison table", "chunks": [{"text": "| Spec | Value |\n|---|---|\n| Display size | 6.7 inches |\n| Memory | 8 GB |"}]}
+      ],
+      "expected": ["conflict"]
+    },
+    {
+      "id": "conflict_revenue_same_year",
+      "category": "conflict",
+      "topic": "Globex Corporation",
+      "attribute": "revenue",
+      "sources": [
+        {"source_id": "A", "label": "Annual report", "chunks": [{"text": "In 2024, Globex reported revenue of $4.2 billion."}]},
+        {"source_id": "B", "label": "Market brief", "chunks": [{"text": "Globex's 2024 revenue was $3.1 billion, according to analysts."}]}
+      ],
+      "expected": ["conflict"]
+    },
+    {
+      "id": "consistent_kg_vs_g",
+      "category": "consistent",
+      "topic": "Acme Model X",
+      "attribute": "weight",
+      "sources": [
+        {"source_id": "A", "label": "Spec sheet", "chunks": [{"text": "Weight: 4.8 kg\nBattery: 5,000 mAh"}]},
+        {"source_id": "B", "label": "Lab test", "chunks": [{"text": "On our scale the Model X tips the scales at 4,800 g."}]}
+      ],
+      "expected": ["consistent"]
+    },
+    {
+      "id": "consistent_lb_vs_kg",
+      "category": "consistent",
+      "topic": "Acme Model X",
+      "attribute": "weight",
+      "sources": [
+        {"source_id": "A", "label": "US retailer", "chunks": [{"text": "The Model X weighs 10.6 lb."}]},
+        {"source_id": "B", "label": "EU retailer", "chunks": [{"text": "- Net weight: 4.8 kg\n- Colour: black"}]}
+      ],
+      "expected": ["consistent"]
+    },
+    {
+      "id": "consistent_approximate_population",
+      "category": "consistent",
+      "topic": "Millbrook",
+      "attribute": "population",
+      "sources": [
+        {"source_id": "A", "label": "Visitor guide", "chunks": [{"text": "Nestled in the hills, Millbrook is home to about 5,000 people."}]},
+        {"source_id": "B", "label": "Census extract", "chunks": [{"text": "Population: 4,980\nArea: 12 km²"}]}
+      ],
+      "expected": ["consistent"]
+    },
+    {
+      "id": "consistent_release_date_formats",
+      "category": "consistent",
+      "topic": "Acme Model X",
+      "attribute": "release_date",
+      "sources": [
+        {"source_id": "A", "label": "Spec sheet", "chunks": [{"text": "Release date: 2026-04-10"}]},
+        {"source_id": "B", "label": "News site", "chunks": [{"text": "The Model X went on sale on April 10, 2026, in twelve countries."}]}
+      ],
+      "expected": ["consistent"]
+    },
+    {
+      "id": "consistent_price_currency_code",
+      "category": "consistent",
+      "topic": "Acme Model X",
+      "attribute": "price",
+      "sources": [
+        {"source_id": "A", "label": "Retailer", "chunks": [{"text": "The Model X retails for USD 499."}]},
+        {"source_id": "B", "label": "Spec sheet", "chunks": [{"text": "Price: $499"}]}
+      ],
+      "expected": ["consistent"]
+    },
+    {
+      "id": "consistent_storage_tb_vs_gb",
+      "category": "consistent",
+      "topic": "Acme Laptop 14",
+      "attribute": "storage",
+      "sources": [
+        {"source_id": "A", "label": "Product page", "chunks": [{"text": "The Laptop 14 ships with a 1 TB SSD and a backlit keyboard."}]},
+        {"source_id": "B", "label": "Spec table", "chunks": [{"text": "Storage capacity: 1,000 GB"}]}
+      ],
+      "expected": ["consistent"]
+    },
+    {
+      "id": "consistent_dimensions",
+      "category": "consistent",
+      "topic": "Acme Model X",
+      "attribute": "dimensions",
+      "sources": [
+        {"source_id": "A", "label": "Spec sheet", "chunks": [{"text": "Dimensions: 160 x 75 x 8 mm"}]},
+        {"source_id": "B", "label": "Review", "chunks": [{"text": "The Model X measures 16 x 7.5 x 0.8 cm."}]}
+      ],
+      "expected": ["consistent"]
+    },
+    {
+      "id": "consistent_copied_sources_lineage",
+      "category": "consistent",
+      "topic": "Acme Model X",
+      "attribute": "weight",
+      "sources": [
+        {"source_id": "A", "label": "Press release", "chunks": [{"text": "The Acme Model X weighs 4.8 kg and ships with a 65 W charger."}]},
+        {"source_id": "B", "label": "Aggregator", "chunks": [{"text": "The Acme Model X weighs 4.8 kg and ships with a 65 W charger!"}]}
+      ],
+      "expected": ["consistent"],
+      "expect_limitation_contains": "copied/derived"
+    },
+    {
+      "id": "temporal_population_as_of",
+      "category": "temporal",
+      "topic": "Springfield",
+      "attribute": "population",
+      "sources": [
+        {"source_id": "A", "label": "Old census", "chunks": [{"text": "As of 2020, Springfield had a population of 1.2 million."}]},
+        {"source_id": "B", "label": "Statistics office", "chunks": [{"text": "Springfield's population reached 1.35 million in 2025."}]}
+      ],
+      "expected": ["outdated_or_temporal_change"]
+    },
+    {
+      "id": "temporal_price_as_of",
+      "category": "temporal",
+      "topic": "Acme Model X",
+      "attribute": "price",
+      "sources": [
+        {"source_id": "A", "label": "Launch coverage", "chunks": [{"text": "As of March 2026, the Model X costs $499."}]},
+        {"source_id": "B", "label": "Deals page", "chunks": [{"text": "As of October 2026, the Model X is priced at $449."}]}
+      ],
+      "expected": ["outdated_or_temporal_change"]
+    },
+    {
+      "id": "temporal_revenue_years",
+      "category": "temporal",
+      "topic": "Globex Corporation",
+      "attribute": "revenue",
+      "sources": [
+        {"source_id": "A", "label": "2023 report", "chunks": [{"text": "Globex's revenue was $4.2 billion in 2023."}]},
+        {"source_id": "B", "label": "2025 report", "chunks": [{"text": "In 2025, Globex generated revenue of $5.0 billion."}]}
+      ],
+      "expected": ["outdated_or_temporal_change"]
+    },
+    {
+      "id": "temporal_employees",
+      "category": "temporal",
+      "topic": "Globex Corporation",
+      "attribute": "employee_count",
+      "sources": [
+        {"source_id": "A", "label": "Careers page", "chunks": [{"text": "As of January 2025, Globex employs 12,000 people worldwide."}]},
+        {"source_id": "B", "label": "Business daily", "chunks": [{"text": "Globex had 15,500 employees as of June 2026."}]}
+      ],
+      "expected": ["outdated_or_temporal_change"]
+    },
+    {
+      "id": "temporal_published_date_vs_explicit",
+      "category": "temporal",
+      "topic": "Acme Model X",
+      "attribute": "price",
+      "sources": [
+        {"source_id": "A", "label": "2023 article", "published_at": "2023-05-01", "chunks": [{"text": "The Model X costs $549."}]},
+        {"source_id": "B", "label": "Price tracker", "published_at": "2026-11-20", "chunks": [{"text": "As of November 2026, the Model X costs $499."}]}
+      ],
+      "expected": ["outdated_or_temporal_change"]
+    },
+    {
+      "id": "context_shipping_vs_product_weight",
+      "category": "context_mismatch",
+      "topic": "Acme Model X",
+      "attribute": "weight",
+      "sources": [
+        {"source_id": "A", "label": "Logistics sheet", "chunks": [{"text": "Shipping weight: 6.2 kg\nCarton size: 50 cm"}]},
+        {"source_id": "B", "label": "Review", "chunks": [{"text": "The Model X weighs 4.8 kg."}]}
+      ],
+      "expected": ["not_comparable"],
+      "expect_unverified": true
+    },
+    {
+      "id": "context_model_x_vs_pro",
+      "category": "context_mismatch",
+      "topic": "Acme Model X",
+      "attribute": "weight",
+      "sources": [
+        {"source_id": "A", "label": "Spec sheet", "chunks": [{"text": "The Acme Model X weighs 4.8 kg."}]},
+        {"source_id": "B", "label": "Pro launch", "chunks": [{"text": "The new Model X Pro weighs 5.4 kg."}]}
+      ],
+      "expected": ["not_comparable"]
+    },
+    {
+      "id": "context_us_vs_eu_price",
+      "category": "context_mismatch",
+      "topic": "Acme Model X",
+      "attribute": "price",
+      "sources": [
+        {"source_id": "A", "label": "US store", "chunks": [{"text": "In the US, the Model X costs $499."}]},
+        {"source_id": "B", "label": "EU store", "chunks": [{"text": "In the EU, the Model X costs €549 including VAT."}]}
+      ],
+      "expected": ["not_comparable"]
+    },
+    {
+      "id": "context_mah_vs_wh",
+      "category": "context_mismatch",
+      "topic": "Acme Laptop 14",
+      "attribute": "battery_capacity",
+      "sources": [
+        {"source_id": "A", "label": "Product page", "chunks": [{"text": "The Laptop 14 has a 60 Wh battery."}]},
+        {"source_id": "B", "label": "Spec table", "chunks": [{"text": "Battery: 4,000 mAh"}]}
+      ],
+      "expected": ["not_comparable"]
+    },
+    {
+      "id": "context_revision_mismatch",
+      "category": "context_mismatch",
+      "topic": "Acme Model X",
+      "attribute": "weight",
+      "sources": [
+        {"source_id": "A", "label": "Update notes", "chunks": [{"text": "The Model X (revision 2) weighs 4.6 kg."}]},
+        {"source_id": "B", "label": "Original review", "chunks": [{"text": "The Model X (revision 1) weighs 4.8 kg."}]}
+      ],
+      "expected": ["not_comparable"]
+    },
+    {
+      "id": "insufficient_source_without_claims",
+      "category": "insufficient_evidence",
+      "topic": "Acme Model X",
+      "attribute": "weight",
+      "sources": [
+        {"source_id": "A", "label": "Spec sheet", "chunks": [{"text": "The Model X weighs 4.8 kg."}]},
+        {"source_id": "B", "label": "Fan blog", "chunks": [{"text": "The Model X is a sleek, lightweight device that reviewers love."}]}
+      ],
+      "expected": ["insufficient_evidence"]
+    },
+    {
+      "id": "insufficient_ambiguous_date",
+      "category": "insufficient_evidence",
+      "topic": "Acme Model X",
+      "attribute": "release_date",
+      "sources": [
+        {"source_id": "A", "label": "Distributor sheet", "chunks": [{"text": "Release date: 04/05/2026"}]},
+        {"source_id": "B", "label": "News site", "chunks": [{"text": "The Model X was released on 4 May 2026."}]}
+      ],
+      "expected": ["insufficient_evidence"]
+    },
+    {
+      "id": "insufficient_weak_generic_excerpts",
+      "category": "insufficient_evidence",
+      "topic": "Acme Model X",
+      "attribute": "footprint",
+      "sources": [
+        {"source_id": "A", "label": "Forum post", "chunks": [{"text": "Its footprint is 30 cm."}]},
+        {"source_id": "B", "label": "Another forum", "chunks": [{"text": "The device's footprint is 34 cm."}]}
+      ],
+      "expected": ["insufficient_evidence"]
+    },
+    {
+      "id": "insufficient_ambiguous_thousands_separator",
+      "category": "insufficient_evidence",
+      "topic": "Acme Model X",
+      "attribute": "weight",
+      "sources": [
+        {"source_id": "A", "label": "Importer sheet", "chunks": [{"text": "Weight: 1.500 kg"}]},
+        {"source_id": "B", "label": "Review", "chunks": [{"text": "The Model X weighs 1.5 kg."}]}
+      ],
+      "expected": ["insufficient_evidence"]
+    },
+    {
+      "id": "insufficient_text_mismatch",
+      "category": "insufficient_evidence",
+      "topic": "Globex Corporation",
+      "attribute": "headquarters",
+      "sources": [
+        {"source_id": "A", "label": "Company profile", "chunks": [{"text": "Headquarters: Austin, Texas"}]},
+        {"source_id": "B", "label": "Directory", "chunks": [{"text": "Globex Corp. is headquartered in Dallas."}]}
+      ],
+      "expected": ["insufficient_evidence"]
+    },
+    {
+      "id": "unverified_single_source_attribute",
+      "category": "unverified",
+      "topic": "Acme Model X",
+      "attribute": "battery_capacity",
+      "sources": [
+        {"source_id": "A", "label": "Spec sheet", "chunks": [{"text": "The Model X weighs 4.8 kg and has a 5,000 mAh battery."}]},
+        {"source_id": "B", "label": "Review", "chunks": [{"text": "At 4.8 kg, the Model X weighs about as much as a laptop. It weighs 4.8 kg."}]}
+      ],
+      "expected": [],
+      "expect_unverified": true
+    }
+  ]
+}
