@@ -96,7 +96,8 @@ def test_hostname_resolving_to_private_ip_fails_at_fetch_time(client, web, work)
     sources = {s["submitted_url"]: s for s in client.get(f"/api/v1/investigations/{inv['id']}").json()["sources"]}
     assert sources[evil]["status"] == "failed"
     assert sources[evil]["error_code"] == "unsafe_url"
-    assert "127.0.0.1" in sources[evil]["error_message"]
+    assert sources[evil]["error_message"] == "URL resolves to a non-public network address"
+    assert "127.0.0.1" not in sources[evil]["error_message"]
     assert sources[good]["status"] == "extracted"
     assert not any("rebind" in u or "127.0.0.1" in u for u in web.requests)
 

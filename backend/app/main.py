@@ -17,6 +17,7 @@ from app.api.v1.router import api_router
 from app.core.config import settings
 from app.core.errors import AppError
 from app.core.logging import configure_logging, get_logger, request_id_ctx
+from app.core.request_limits import RequestSizeLimitMiddleware
 
 REQUEST_ID_HEADER = "X-Request-ID"
 _VALID_REQUEST_ID = re.compile(r"^[A-Za-z0-9._\-]{1,64}$")
@@ -76,9 +77,8 @@ class RequestIdMiddleware:
         try:
             await self.app(scope, receive, send_wrapper)
         except Exception as exc:
-            logger.error(
+            logger.exception(
                 "unhandled_exception",
-                exc_info=True,
                 extra={"path": scope.get("path"), "error_type": type(exc).__name__},
             )
             if started:
@@ -132,6 +132,8 @@ def create_app() -> FastAPI:
         yield
 
     app = FastAPI(title=settings.app_name, version=settings.app_version, lifespan=lifespan)
+    # Innermost custom middleware: 413 responses still get CORS headers and the request id.
+    app.add_middleware(RequestSizeLimitMiddleware)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,

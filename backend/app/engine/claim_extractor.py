@@ -25,19 +25,23 @@ from typing import Any
 
 from .config import EngineConfig
 from .normalization import (
+    MONTHS,
     DateMention,
     Mention,
     NormalizedValue,
     detect_number_locale,
     find_amounts,
     find_dates,
+    lookup_unit,
     normalize_boolean,
+    normalize_date,
     normalize_text,
     normalize_value,
 )
 from .text_utils import (
     Span,
     contains_seq,
+    entity_key,
     entity_tokens,
     iter_lines,
     snake_case,
@@ -48,12 +52,15 @@ from .types import CONTEXT_KEYS, ChunkInput, ClaimCandidate
 from .vocabulary import (
     ATTRIBUTES,
     ATTRIBUTES_BY_NAME,
+    CURRENCY_PREFIXES,
+    CURRENCY_SUFFIXES,
     DETERMINERS,
     GENERIC_HEADINGS,
     GENERIC_SUBJECT_HEADS,
     HEDGE_PATTERN,
     NEGATION_PATTERN,
     OBSERVER_WORDS,
+    PLACES_CASE_SENSITIVE,
     PRONOUNS,
     REGION_ADJECTIVES,
     REGIONS,
@@ -129,9 +136,22 @@ _REGION_CS = ["US", "U.S.", "USA", "U.S.A.", "EU", "UK", "U.K.", "APAC", "EMEA"]
 _REGION_CI = sorted((r for r in REGIONS if r not in {"us", "eu", "uk", "usa", "u.s.", "u.k.",
                                                      "u.s.a.", "apac", "emea"}),
                     key=lambda r: (-len(r), r))
-_REGION_ALT = ("(?:" + "|".join(re.escape(r) for r in sorted(_REGION_CS, key=len, reverse=True))
-               + "|(?i:" + "|".join(re.escape(r).replace(r"\ ", r"\s+") for r in _REGION_CI)
-               + "))")
+
+
+def _region_alternation() -> str:
+    """One longest-first alternation: abbreviations and states/cities case-sensitive,
+    country / region names case-insensitive ("Mexico City" wins over "Mexico")."""
+    entries = [(r, True) for r in _REGION_CS] + [(r, False) for r in _REGION_CI] + [
+        (p, True) for p in PLACES_CASE_SENSITIVE]
+    entries.sort(key=lambda e: (-len(e[0]), e[0]))
+    parts = []
+    for text, case_sensitive in entries:
+        pat = re.escape(text).replace(r"\ ", r"\s+")
+        parts.append(pat if case_sensitive else f"(?i:{pat})")
+    return "(?:" + "|".join(parts) + ")"
+
+
+_REGION_ALT = _region_alternation()
 _ADJ_CS = ["US", "U.S.", "EU", "UK"]
 _ADJ_CI = [a for a in REGION_ADJECTIVES if a not in {"us", "u.s.", "eu", "uk"}]
 _ADJ_ALT = ("(?:" + "|".join(re.escape(a) for a in _ADJ_CS) + "|(?i:"
@@ -237,8 +257,30 @@ _TRAIL_STOP = frozenset({
     "allegedly", "apparently", "does", "did", "do", "not", "never",
     "reported", "reports", "posted", "posts", "recorded", "records", "booked", "achieved",
     "announced", "delivered", "generated", "generates", "earned", "earns", "saw", "sees",
+    "sold", "sell", "shipped", "ship", "moved", "delivers", "deliver",
 })
 _RELATIVE_START = re.compile(r"^\s*(?:which|that|who|according\s+to|per|as\s+per)\b", re.IGNORECASE)
+
+# Active voice with an object: the object, not the agent, is the claim subject
+# ("Acme priced the Model X at $499", "Acme sold 2 million units of the Model X").
+_OBJ_NP = (r"(?:(?:the|its|their|a|an)\s+)?(?P<obj>(?-i:[A-Z])[\w\-]*"
+           r"(?:\s+(?-i:[A-Z0-9])[\w\-]*){0,4})")
+_ACTIVE_PRICE_LEFT = re.compile(
+    r"\b(?:priced|prices|price|sold|sells|sell|offered|offers|offer|listed|lists|list|"
+    r"launched|launches|released|releases|introduced|introduces|unveiled|unveils|marked|"
+    r"tagged)\s+" + r"(?:(?:the|its|their|a|an)\s+)?(?P<obj>(?-i:[A-Z])[\w\-]*"
+    r"(?:\s+(?-i:[A-Z0-9])[\w\-]*){0,4}|it|them)"
+    r"\s+(?:at|for|from)\s+(?:(?:just|only|a\s+(?:price|cost)\s+of)\s+)?$",
+    re.IGNORECASE,
+)
+_SALES_VERB_LEFT = re.compile(
+    r"\b(?:(?:has|have|had)\s+)?(?:sold|sells|sell|shipped|ships|ship|delivered|delivers|"
+    r"deliver|moved)\s*$", re.IGNORECASE)
+_UNIT_NOUNS = r"(?:units?|copies|vehicles|cars|devices|handsets|phones|smartphones|consoles)"
+_UNITS_RIGHT = re.compile(r"^\s*" + _UNIT_NOUNS + r"\b", re.IGNORECASE)
+_POST_OBJECT = re.compile(
+    r"^\s*(?:(?P<noun>" + _UNIT_NOUNS + r")\s+(?:sold\s+)?)?(?P<prep>of|for)\s+" + _OBJ_NP,
+    re.IGNORECASE)
 
 
 # ---------------------------------------------------------------------------
@@ -271,6 +313,9 @@ class _Draft:
     valid_to: str | None = None
     status: str = "extracted"
     notes: dict[str, Any] = field(default_factory=dict)
+    #: False when the subject was not named (pronoun / generic head / omitted) and was
+    #: resolved from context (coreference, section heading or topic).
+    subject_explicit: bool = True
 
 
 @dataclass
@@ -281,6 +326,21 @@ class _Ctx:
     locale: str | None
     heading_subject: str
     config: EngineConfig
+    #: Cross-sentence coreference state: entities named by the most recent sentence that
+    #: named any (reset at headings, tables, blank lines and per chunk).
+    coref_candidates: tuple[str, ...] = ()
+
+    def reset_coreference(self) -> None:
+        self.coref_candidates = ()
+
+    @property
+    def coref_subject(self) -> str | None:
+        return self.coref_candidates[0] if len(self.coref_candidates) == 1 else None
+
+    def default_subject(self) -> str:
+        """Subject for an unnamed reference: the single most recent explicit subject,
+        else the section-heading entity / topic."""
+        return self.coref_subject or self.heading_subject
 
 
 # ---------------------------------------------------------------------------
@@ -288,6 +348,16 @@ class _Ctx:
 # ---------------------------------------------------------------------------
 
 _WORD = re.compile(r"[A-Za-z0-9À-ɏ][\w\-À-ɏ]*")
+_ARTICLES = frozenset({"the", "a", "an"})
+
+
+def _display_subject(subject: str) -> str:
+    """Subject as shown in ClaimCandidate.subject: no leading article ("The Model Y" ->
+    "Model Y"), consistent with entity matching which ignores determiners."""
+    words = subject.split()
+    while len(words) > 1 and words[0].lower() in _ARTICLES:
+        words = words[1:]
+    return " ".join(words)
 
 
 def _clean_phrase(text: str) -> str:
@@ -312,6 +382,14 @@ def _clean_phrase(text: str) -> str:
     return " ".join(words)
 
 
+def _is_attribute_word(w: str) -> bool:
+    for form in (w, w.removesuffix("s")):
+        c = _cue_for(form)
+        if c is not None and c.kind == "noun":
+            return True
+    return False
+
+
 def resolve_subject(raw: str | None, *, topic: str, aliases: list[str] | None = None,
                     default: str | None = None) -> tuple[str, bool]:
     """Resolve a raw subject phrase to an entity name.
@@ -334,6 +412,8 @@ def resolve_subject(raw: str | None, *, topic: str, aliases: list[str] | None = 
                                   w in ("the", "a", "an", "this", "that", "our", "their")
                                   for w in low):
         return fallback, False
+    if all(_is_attribute_word(w) for w in low):
+        return fallback, False  # "Prices in Texas start at ...": attribute noun, no entity
     toks = entity_tokens(" ".join(words))
     if not toks:
         return fallback, False
@@ -355,7 +435,9 @@ def resolve_subject(raw: str | None, *, topic: str, aliases: list[str] | None = 
     if has_proper:
         trimmed = words[-6:]
         # drop leading lowercase words before the proper noun ("reviewers said Acme")
-        while trimmed and not (trimmed[0][0].isupper() or trimmed[0][0].isdigit()):
+        # and a capitalised leading article ("The Model Y" -> "Model Y")
+        while trimmed and (not (trimmed[0][0].isupper() or trimmed[0][0].isdigit())
+                           or (len(trimmed) > 1 and trimmed[0].lower() in _ARTICLES)):
             trimmed = trimmed[1:]
         return " ".join(trimmed), True
     if len(words) <= 3:
@@ -396,9 +478,17 @@ def _heading_subject(heading: str | None, topic: str, aliases: list[str]) -> str
 # ---------------------------------------------------------------------------
 
 
+def _lookup_region(raw: str) -> str | None:
+    """Canonical region for a written place name, or None when not in the vocabulary."""
+    key = re.sub(r"\s+", " ", raw.strip())
+    if key in PLACES_CASE_SENSITIVE:
+        return PLACES_CASE_SENSITIVE[key]
+    low = key.lower()
+    return REGIONS.get(low) or REGION_ADJECTIVES.get(low)
+
+
 def _region_value(raw: str) -> str:
-    key = re.sub(r"\s+", " ", raw.strip()).lower()
-    return REGIONS.get(key) or REGION_ADJECTIVES.get(key) or raw.strip()
+    return _lookup_region(raw) or raw.strip()
 
 
 def _find_qualifiers(text: str, masked: list[tuple[int, int]]) -> list[_Qualifier]:
@@ -437,24 +527,24 @@ def _period_qualifier(text: str, dm: DateMention) -> _Qualifier | None:
     d = dm.date
     if d.status != "normalized" or d.value is None:
         return None
+    # fiscal periods are a period label only: never mapped to calendar validity bounds
+    cal = None if (d.precision or "").startswith("fiscal") else d.value
     m = _PERIOD_FROM.search(left)
     if m:
-        return _Qualifier(m.start(), dm.end, "period", d.value, valid_from=d.value)
+        return _Qualifier(m.start(), dm.end, "period", d.value, valid_from=cal)
     m = _PERIOD_TO.search(left)
     if m:
-        return _Qualifier(m.start(), dm.end, "period", d.value, valid_to=d.value)
+        return _Qualifier(m.start(), dm.end, "period", d.value, valid_to=cal)
     m = _PERIOD_IN.search(left)
     if m:
-        return _Qualifier(m.start(), dm.end, "period", d.value, valid_from=d.value,
-                          valid_to=d.value)
+        return _Qualifier(m.start(), dm.end, "period", d.value, valid_from=cal, valid_to=cal)
     # "the 2024 revenue", "2025 population": a date directly before an attribute noun
     na = _CUE_RE.match(right.lstrip()) if right[:1].isspace() else None
     na_cue = _cue_for(na.group(0)) if na else None
     if _PERIOD_PAREN.search(left) or _PERIOD_NOUN_AFTER.match(right) or (
         na_cue is not None and na_cue.kind == "noun"
     ):
-        return _Qualifier(dm.start, dm.end, "period", d.value, valid_from=d.value,
-                          valid_to=d.value)
+        return _Qualifier(dm.start, dm.end, "period", d.value, valid_from=cal, valid_to=cal)
     return None
 
 
@@ -539,9 +629,9 @@ def _choose_left_cue(local: str, nv: NormalizedValue, *,
 def _right_noun(right: str, nv: NormalizedValue) -> str | None:
     found: list[str] = []
     for pat, name in _RIGHT_NOUNS:
-        if pat.match(right) and _dimension_fits(ATTRIBUTES_BY_NAME[name], nv):
-            if name not in found:
-                found.append(name)
+        if pat.match(right) and _dimension_fits(ATTRIBUTES_BY_NAME[name], nv) \
+                and name not in found:
+            found.append(name)
     if not found:
         return None
     # "people" is shared by population/employee_count: ambiguous without a left cue
@@ -657,11 +747,12 @@ def _extract_sentence(sent: Span, ctx: _Ctx, *, fixed_attribute: str | None = No
     hedged = bool(HEDGE_PATTERN.search(text))
     drafts: list[_Draft] = []
     masked: list[tuple[int, int]] = []
-    subjects_default = fixed_subject or ctx.heading_subject
+    subjects_default = fixed_subject or ctx.default_subject()
 
     def new_draft(subject: str, attribute: str, raw: str, nv: NormalizedValue, method: str,
-                  conf: float) -> _Draft:
+                  conf: float, explicit: bool = True) -> _Draft:
         d = _Draft(subject, attribute, raw, nv, ex_s, ex_e, method, conf)
+        d.subject_explicit = explicit
         if base_context:
             for k, v in base_context.items():
                 if v is not None:
@@ -675,11 +766,12 @@ def _extract_sentence(sent: Span, ctx: _Ctx, *, fixed_attribute: str | None = No
                 if any(not (m.end() <= a or m.start() >= b) for a, b in masked):
                     continue
                 val = m.group("val").strip().rstrip(".,")
-                subj, _ = resolve_subject(_subject_text(text[:m.start()]), topic=ctx.topic,
-                                          aliases=ctx.aliases, default=subjects_default)
+                subj, expl = resolve_subject(_subject_text(text[:m.start()]), topic=ctx.topic,
+                                             aliases=ctx.aliases, default=subjects_default)
                 nv = NormalizedValue("text", normalize_text(val), None, None, "normalized",
                                      val, None, {"kind": "text"})
-                d = new_draft(subj, attr, val, nv, "pattern:text", CONF_TEXT_PATTERN)
+                d = new_draft(subj, attr, val, nv, "pattern:text", CONF_TEXT_PATTERN,
+                              expl or fixed_subject is not None)
                 drafts.append(d)
                 masked.append((m.start(), m.end()))
 
@@ -703,7 +795,8 @@ def _extract_sentence(sent: Span, ctx: _Ctx, *, fixed_attribute: str | None = No
             attr_name, conf, method = fixed_attribute, CONF_STRUCTURED, base_method
         elif fixed_attribute is None:
             m = _DATE_LEFT_CUE.search(left)
-            if m and dm.kind != "fiscal":
+            fiscal = dm.kind.startswith("fiscal")
+            if m and not fiscal:
                 cue = _cue_for(m.group("cue"))
                 if cue:
                     attr_name = cue.attribute
@@ -716,7 +809,7 @@ def _extract_sentence(sent: Span, ctx: _Ctx, *, fixed_attribute: str | None = No
                         subj_raw = obj  # "Acme launched the Model X on ..."
                     else:
                         subj_raw = _subject_text(pre) or None
-            if attr_name is None and dm.date.status == "normalized":
+            if attr_name is None and dm.date.status == "normalized" and not fiscal:
                 m2 = _DATE_AFTER_ACTIVE.match(text[dm.end:])
                 if m2 and re.search(r"(?i)\b(?:in|on)\s*$", left) and left.strip().lower() in (
                         "in", "on"):
@@ -725,12 +818,13 @@ def _extract_sentence(sent: Span, ctx: _Ctx, *, fixed_attribute: str | None = No
             subj, explicit = resolve_subject(subj_raw, topic=ctx.topic, aliases=ctx.aliases,
                                              default=subjects_default)
             if fixed_subject and not subj_raw:
-                subj = fixed_subject
+                subj, explicit = fixed_subject, True
             nv = NormalizedValue("date", dm.date.value, None, None,
                                  "normalized" if dm.date.status == "normalized" else
                                  dm.date.status, dm.raw, dm.date.reason,
                                  dm.date.as_details())
-            d = new_draft(subj, attr_name, dm.raw, nv, method, conf)
+            d = new_draft(subj, attr_name, dm.raw, nv, method, conf,
+                          explicit or fixed_subject is not None)
             drafts.append(d)
             date_drafts.append((d, dm.start))
             masked.append((dm.start, dm.end))
@@ -773,9 +867,22 @@ def _extract_sentence(sent: Span, ctx: _Ctx, *, fixed_attribute: str | None = No
                     if fixed_attribute in ATTRIBUTES_BY_NAME else False:
                 conf = 0.7
         else:
-            hit = _choose_left_cue(local, nv)
-            if hit is None and _right_noun(right, nv) is None:
-                hit = _choose_left_cue(local, nv, allow_separated=True)
+            hit = None
+            act = _ACTIVE_PRICE_LEFT.search(local)
+            sales = _SALES_VERB_LEFT.search(local) if nv.dimension == "count" and \
+                _UNITS_RIGHT.match(right) else None
+            if act and _dimension_fits(ATTRIBUTES_BY_NAME["price"], nv):
+                # "Acme priced the Model X at $499": subject = the object, not the agent
+                attr_name, subj_raw = "price", act.group("obj")
+                method = f"{base_method}:active_object"
+            elif sales:
+                # "Acme sold 2 million units (of the Model X)"
+                attr_name, subj_raw = "units_sold", _subject_text(local[:sales.start()])
+                method = f"{base_method}:sales_verb"
+            else:
+                hit = _choose_left_cue(local, nv)
+                if hit is None and _right_noun(right, nv) is None:
+                    hit = _choose_left_cue(local, nv, allow_separated=True)
             if hit:
                 attr_name, basis = hit.cue.attribute, hit.cue.basis
                 pre = local[:hit.start]
@@ -791,15 +898,14 @@ def _extract_sentence(sent: Span, ctx: _Ctx, *, fixed_attribute: str | None = No
                 if rn:
                     attr_name, conf, method = rn, CONF_RIGHT_NOUN, f"{base_method}:right_noun"
                     subj_raw = _subject_text(local)
-            if attr_name is None and prev is not None and _is_carryover(local):
-                if prev.nv.value_type == "number" and (
-                    prev.nv.dimension == nv.dimension or prev.nv.dimension is None
-                    or nv.dimension is None
-                ):
-                    attr_name, conf, method = prev.attribute, CONF_CARRYOVER, \
-                        f"{base_method}:carryover"
-                    basis = prev.context.get("measure_basis")
-                    subj_raw = None
+            if attr_name is None and prev is not None and _is_carryover(local) and \
+                    prev.nv.value_type == "number" and (
+                        prev.nv.dimension == nv.dimension or prev.nv.dimension is None
+                        or nv.dimension is None):
+                attr_name, conf, method = prev.attribute, CONF_CARRYOVER, \
+                    f"{base_method}:carryover"
+                basis = prev.context.get("measure_basis")
+                subj_raw = None
             if attr_name is None and nv.dimension in UNIT_IMPLIED_ATTRIBUTE:
                 attr_name, conf, method = UNIT_IMPLIED_ATTRIBUTE[nv.dimension], \
                     CONF_UNIT_IMPLIED, f"{base_method}:unit_implied"
@@ -811,17 +917,26 @@ def _extract_sentence(sent: Span, ctx: _Ctx, *, fixed_attribute: str | None = No
                     conf = CONF_GENERIC if nv.unit else CONF_GENERIC_UNITLESS
                     method = f"{base_method}:generic"
         if attr_name is None:
-            prev_end = am.end
+            if not _is_name_number(text, am):
+                prev_end = am.end
             continue
+        if fixed_attribute is None:
+            obj = _post_object(right, attr_name)
+            if obj is not None:
+                subj_raw = obj  # "... 2 million units of the Model X", "$499 for the Model X"
         if subj_raw is None and prev is not None and method.endswith("carryover"):
-            subj = prev.subject
+            subj, explicit = prev.subject, prev.subject_explicit
         elif fixed_subject is not None and not subj_raw:
-            subj = fixed_subject
+            subj, explicit = fixed_subject, True
         else:
-            subj, _ = resolve_subject(subj_raw, topic=ctx.topic, aliases=ctx.aliases,
-                                      default=prev.subject if prev and not subj_raw
-                                      else subjects_default)
-        d = new_draft(subj, attr_name, am.raw, nv, method, conf)
+            inherit = prev is not None and not subj_raw
+            subj, explicit = resolve_subject(subj_raw, topic=ctx.topic, aliases=ctx.aliases,
+                                             default=prev.subject if inherit and prev
+                                             else subjects_default)
+            if not explicit and inherit and prev is not None:
+                explicit = prev.subject_explicit
+        d = new_draft(subj, attr_name, am.raw, nv, method, conf,
+                      explicit or fixed_subject is not None)
         if basis:
             d.context["measure_basis"] = basis
         rb = _right_basis(right)
@@ -841,14 +956,15 @@ def _extract_sentence(sent: Span, ctx: _Ctx, *, fixed_attribute: str | None = No
             feat = m.group("feat")
             if not feat:
                 continue
-            subj, _ = resolve_subject(_subject_text(view[:m.start()]), topic=ctx.topic,
-                                      aliases=ctx.aliases, default=subjects_default)
+            subj, expl = resolve_subject(_subject_text(view[:m.start()]), topic=ctx.topic,
+                                         aliases=ctx.aliases, default=subjects_default)
             val = not bool(m.group("neg"))
             raw = m.group(0).strip()
             nv = NormalizedValue("boolean", val, None, None, "normalized", raw, None,
                                  {"kind": "boolean"})
             d = new_draft(subj, snake_case(feat), raw, nv,
-                          f"{base_method}:boolean", CONF_LEFT_CUE)
+                          f"{base_method}:boolean", CONF_LEFT_CUE,
+                          expl or fixed_subject is not None)
             d.notes["negation_is_value"] = True
             drafts.append(d)
             amount_drafts.append((d, m.start()))
@@ -917,6 +1033,35 @@ def _right_basis(right: str) -> str | None:
     return None
 
 
+def _is_name_number(text: str, am: Mention) -> bool:
+    """A bare number right after a capitalised word is part of a name ("Laptop 14",
+    "Model 3"): it must not cut the subject phrase off from the next value."""
+    nv = am.value
+    if nv.dimension != "count" or nv.details.get("qualifier") or nv.details.get("range") \
+            or not re.fullmatch(r"\d{1,4}", am.raw.strip()):
+        return False
+    m = re.search(r"(?<![\w\-])[A-Z][\w\-]*\s$", text[:am.start])
+    return m is not None and m.group(0).strip().lower() not in _MENTION_STOP
+
+
+def _post_object(right: str, attribute: str) -> str | None:
+    """Named object right after the value that the claim is about:
+    "2 million units of the Model X" (units sold), "$499 for the Model X Pro" (price).
+    Places and dates are never objects ("$499 for the US" is a geography qualifier)."""
+    m = _POST_OBJECT.match(right)
+    if m is None:
+        return None
+    noun, prep = m.group("noun"), m.group("prep").lower()
+    if not ((attribute == "units_sold" and prep == "of" and noun)
+            or (attribute == "price" and prep == "for" and not noun)):
+        return None
+    obj = m.group("obj")
+    first = obj.split()[0]
+    if _lookup_region(obj) or _lookup_region(first) or first.lower() in MONTHS:
+        return None
+    return obj
+
+
 def _drop_alternates(text: str, amounts: list[Mention]) -> list[Mention]:
     """Drop parenthesised / slash alternates of the same quantity ("4.8 kg (10.6 lb)")."""
     out: list[Mention] = []
@@ -962,8 +1107,12 @@ def _parse_key(key: str, ctx: _Ctx) -> _KeyInfo:
     for m in _KEY_PAREN.finditer(key):
         q = m.group("q").strip()
         ql = q.lower()
-        if ql in REGIONS or q in ("US", "EU", "UK"):
-            context["geography"] = _region_value(q)
+        region = PLACES_CASE_SENSITIVE.get(re.sub(r"\s+", " ", q)) or REGIONS.get(ql)
+        pd = normalize_date(q)
+        if region is not None:
+            context["geography"] = region
+        elif pd.status == "normalized" and pd.raw.strip().rstrip(".") == q.rstrip("."):
+            context["period"] = pd.value  # "Revenue (FY2025)", "Population (2020)"
         elif ql in ("shipping", "packaged", "package", "boxed", "gross"):
             basis = {"packaged": "package", "boxed": "package"}.get(ql, ql)
         elif ql in ("net", "product", "unit"):
@@ -977,7 +1126,7 @@ def _parse_key(key: str, ctx: _Ctx) -> _KeyInfo:
     key_clean = _KEY_PAREN.sub(" ", key).strip()
     hits = _left_cues(key_clean)
     if hits:
-        h = sorted(hits, key=lambda h: (-h.end, -(h.end - h.start)))[0]
+        h = min(hits, key=lambda h: (-h.end, -(h.end - h.start)))
         subject_raw = key_clean[:h.start].strip() or None
         return _KeyInfo(h.cue.attribute, False, subject_raw, basis or h.cue.basis, context,
                         unit_hint)
@@ -989,6 +1138,20 @@ def _parse_key(key: str, ctx: _Ctx) -> _KeyInfo:
 
 def _structured_drafts(key: str, val: str, val_offset: int, line: Span, ctx: _Ctx,
                        subject_override: str | None, method: str) -> list[_Draft]:
+    drafts = _structured_drafts_raw(key, val, val_offset, line, ctx, subject_override, method)
+    for d in drafts:
+        # a calendar period stated in the key ("Population (2020): ...") bounds validity
+        # like an inline "in 2020"; fiscal labels stay unmapped
+        p = d.context.get("period")
+        if p and d.valid_from is None and d.valid_to is None and \
+                not (normalize_date(p).precision or "fiscal").startswith("fiscal") and \
+                d.attribute not in ("release_date", "founding_date"):
+            d.valid_from = d.valid_to = p
+    return drafts
+
+
+def _structured_drafts_raw(key: str, val: str, val_offset: int, line: Span, ctx: _Ctx,
+                           subject_override: str | None, method: str) -> list[_Draft]:
     info = _parse_key(key, ctx)
     if info.attribute is None:
         return []
@@ -1157,18 +1320,25 @@ def extract_claims(chunk: ChunkInput, *, topic: str, config: EngineConfig | None
     drafts: list[_Draft] = []
     lines = iter_lines(chunk.text)
     i = 0
+    prev_end = 0
     while i < len(lines):
         line = lines[i]
+        if re.search(r"\n[ \t]*\r?\n", chunk.text[prev_end:line.start]):
+            ctx.reset_coreference()  # blank line = new paragraph
         if "|" in line.text and line.text.count("|") >= 1 and not _SPEC_LINE.match(line.text):
             block = [line]
             while i + 1 < len(lines) and "|" in lines[i + 1].text:
                 i += 1
                 block.append(lines[i])
             drafts.extend(_table_drafts(block, ctx))
+            ctx.reset_coreference()
+            prev_end = lines[i].end
             i += 1
             continue
+        prev_end = line.end
         if _is_heading(line):
             ctx.heading_subject = _heading_subject(line.text, topic, aliases)
+            ctx.reset_coreference()
             i += 1
             continue
         m = _SPEC_LINE.match(line.text)
@@ -1179,9 +1349,181 @@ def extract_claims(chunk: ChunkInput, *, topic: str, config: EngineConfig | None
             i += 1
             continue
         for sent in split_sentences(line.text, offset=line.start):
-            drafts.extend(_extract_sentence(sent, ctx))
+            sent_drafts = _extract_sentence(sent, ctx)
+            _apply_coreference(sent, sent_drafts, ctx)
+            _update_coreference(sent, sent_drafts, ctx)
+            drafts.extend(sent_drafts)
         i += 1
     return _finalize(drafts, chunk, config)
+
+
+# ---------------------------------------------------------------------------
+# Cross-sentence coreference ("The Model X Pro launched in May. It has ...")
+# ---------------------------------------------------------------------------
+
+_MENTION_TOKEN = re.compile(r"[A-Za-zÀ-ɏ0-9][\w\-À-ɏ]*(?:['’]s(?!\w))?")
+#: capitalised words that start a run but never name an entity
+_MENTION_STOP = frozenset({
+    "the", "a", "an", "in", "on", "at", "as", "for", "by", "with", "from", "to", "of",
+    "since", "after", "before", "during", "until", "under", "over", "about", "around",
+    "nearly", "roughly", "approximately", "almost", "despite", "unlike", "like", "compared",
+    "it", "its", "this", "that", "these", "those", "their", "our", "my", "your", "we",
+    "they", "he", "she", "his", "her", "there", "here", "when", "while", "although",
+    "though", "if", "but", "and", "or", "so", "yet", "still", "now", "today", "currently",
+    "however", "meanwhile", "overall", "also", "additionally", "moreover", "furthermore",
+    "according", "per", "each", "every", "both", "all", "some", "many", "most", "one",
+    "first", "last", "next", "new", "all-new", "only", "even", "just", "then", "thus",
+    "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+    "launch", "price", "note", "update", "source",
+})
+#: platform / technology words that are not the entity a sentence is about
+_NON_ENTITY_WORDS = frozenset({
+    "android", "ios", "windows", "linux", "macos", "chromeos", "bluetooth", "wi-fi", "wifi",
+    "usb", "usb-c", "thunderbolt", "hdmi", "oled", "amoled", "lcd", "led", "nfc", "gps",
+    "lte", "5g", "4g", "4k", "8k", "hdr", "ai", "gorilla", "dolby", "vat", "msrp",
+})
+_SOURCE_BEFORE = re.compile(
+    r"(?:according\s+to|as\s+per|per|by|via|than|vs\.?|versus|like|unlike|from|at)\s*"
+    r"(?:the\s+)?$", re.IGNORECASE)
+_SPEAKER_AFTER = re.compile(
+    r"^\s*(?:,\s*)?(?:said|says|told|tells|reported|reports|announced|announces|confirmed|"
+    r"confirms|claims|claimed|stated|states|noted|notes|added|adds|wrote|writes|estimates|"
+    r"estimated|expects|expected|predicts|predicted|believes|believed|argues|argued)\b",
+    re.IGNORECASE)
+
+
+_RELATIVE_CLAUSE = re.compile(r"\b(?:which|who|whom|whose)\b[^,;]*", re.IGNORECASE)
+
+
+def _is_year(tok: str) -> bool:
+    return bool(re.fullmatch(r"(?:19|20)\d{2}", tok))
+
+
+def _non_entity(phrase: str, ctx: _Ctx) -> bool:
+    low = phrase.lower()
+    toks = phrase.split()
+    if _lookup_region(phrase) or low in MONTHS or low in GENERIC_HEADINGS or \
+            low in OBSERVER_WORDS or low in PRONOUNS or toks[0].lower() in _NON_ENTITY_WORDS:
+        return True
+    if phrase in CURRENCY_PREFIXES or phrase in CURRENCY_SUFFIXES or lookup_unit(phrase):
+        return True
+    if _cue_for(low) is not None:
+        return True
+    # short all-caps singletons are mostly acronyms (RAM, SSD, EPA), not entities --
+    # unless they name the topic
+    return len(toks) == 1 and phrase.isupper() and len(phrase) <= 5 and \
+        entity_key(phrase) not in ctx.aliases
+
+
+def _entity_mentions(text: str, ctx: _Ctx) -> list[str]:
+    """Resolved names of the entities a sentence mentions (proper-noun runs), excluding
+    places, dates, units, acronyms, sources ("according to X") and speakers ("X said")."""
+    toks = list(_MENTION_TOKEN.finditer(text))
+    runs: list[list[re.Match[str]]] = []
+    cur: list[re.Match[str]] = []
+    for m in toks:
+        w = m.group(0)
+        if cur:
+            gap_ok = text[cur[-1].end():m.start()].strip() == ""
+            possessive = cur[-1].group(0).endswith(("'s", "’s"))
+            cont = w[0].isupper() or (any(ch.isdigit() for ch in w) and not possessive)
+            if gap_ok and cont:
+                cur.append(m)
+                continue
+            runs.append(cur)
+            cur = []
+        if w[0].isupper():
+            cur = [m]
+    if cur:
+        runs.append(cur)
+    out: list[str] = []
+    first_tok = toks[0] if toks else None
+    def word(m: re.Match[str]) -> str:
+        return re.sub(r"['’]s$", "", m.group(0))
+
+    for run in runs:
+        while run and (word(run[0]).lower() in _MENTION_STOP
+                       or word(run[0]).lower() in MONTHS):
+            run = run[1:]
+        while run and (_is_year(word(run[-1])) or word(run[-1]).lower() in MONTHS):
+            run = run[:-1]
+        if not run:
+            continue
+        words = [word(m) for m in run]
+        start, end = run[0].start(), run[-1].end()
+        phrase = " ".join(words)
+        if run[0] is first_tok and len(words) == 1:
+            # sentence-initial single capitalised word: adverbial ("Sadly,", "Nestled in")
+            nxt = text[end:].lstrip()
+            w = words[0].lower()
+            if (nxt.startswith(",") or w.endswith(("ly", "ed", "ing"))
+                    or re.match(r"(?:in|on|at|with|by|for|to|from|of|after)\b", nxt)) and \
+                    entity_key(phrase) not in ctx.aliases:
+                continue
+        if _non_entity(phrase, ctx):
+            continue
+        if _SOURCE_BEFORE.search(text[:start]) or _SPEAKER_AFTER.match(text[end:]):
+            continue
+        subj, explicit = resolve_subject(phrase, topic=ctx.topic, aliases=ctx.aliases)
+        if explicit:
+            out.append(subj)
+    return out
+
+
+def _mask_values(text: str, drafts: list[_Draft]) -> str:
+    """Blank out claim values ("Austin, Texas", "Jane Doe"): they are not entity mentions."""
+    for d in drafts:
+        if d.value_original:
+            text = text.replace(d.value_original, " " * len(d.value_original))
+    return text
+
+
+def _unique_names(names: list[str]) -> tuple[str, ...]:
+    seen: dict[str, str] = {}
+    for n in names:
+        seen.setdefault(entity_key(n), n)
+    return tuple(seen.values())
+
+
+def _apply_coreference(sent: Span, drafts: list[_Draft], ctx: _Ctx) -> None:
+    """Resolve / flag drafts whose subject was an unnamed reference ("It", "the phone").
+
+    Antecedent = entities named earlier in the same sentence, else those of the most recent
+    sentence that named any. One candidate -> that entity; several -> keep the default
+    subject but mark the claim needs_review (never guess between entities).
+    """
+    # entities inside a relative clause ("the phone, which Acme unveiled in May, weighs")
+    # are not antecedents of the main clause
+    masked = _RELATIVE_CLAUSE.sub(lambda m: " " * len(m.group(0)),
+                                  _mask_values(sent.text, drafts))
+    for d in drafts:
+        if d.subject_explicit:
+            continue
+        pos = sent.text.find(d.value_original) if d.value_original else -1
+        cands = _unique_names(_entity_mentions(masked[:pos], ctx)) if pos > 0 else ()
+        cands = cands or ctx.coref_candidates
+        if len(cands) >= 2:
+            # previous sentence named several entities: do not guess the antecedent
+            d.notes["coreference_candidates"] = list(cands)
+            if d.status == "extracted":
+                d.status = "needs_review"
+                d.confidence = round(d.confidence * HEDGE_FACTOR, 3)
+                d.notes["review_reason"] = (
+                    "Ambiguous reference: the subject could be "
+                    + " or ".join(f"'{c}'" for c in cands)
+                    + f"; defaulted to '{d.subject}'")
+        elif cands:
+            d.subject = cands[0]
+            d.notes["subject_resolution"] = "coreference"
+
+
+def _update_coreference(sent: Span, drafts: list[_Draft], ctx: _Ctx) -> None:
+    """Remember the entities this sentence names (if any) for later unnamed references."""
+    names = [d.subject for d in drafts if d.subject_explicit]
+    names += _entity_mentions(_mask_values(sent.text, drafts), ctx)
+    cands = _unique_names(names)
+    if cands:
+        ctx.coref_candidates = cands
 
 
 def _looks_like_prose_key(key: str) -> bool:
@@ -1202,6 +1544,7 @@ def _finalize(drafts: list[_Draft], chunk: ChunkInput, config: EngineConfig
     for n, d in enumerate(drafts):
         excerpt = chunk.text[d.excerpt_start:d.excerpt_end]
         status = d.status
+        d.subject = _display_subject(d.subject)
         # Invariant: evidence excerpt must be an exact substring of the chunk text and
         # must contain the original value text (or its key/value line).
         if not excerpt or excerpt not in chunk.text or (

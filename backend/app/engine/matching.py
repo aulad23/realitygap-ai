@@ -9,10 +9,10 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from .config import EngineConfig
-from .normalization import date_interval, normalize_date
+from .normalization import compare_fiscal, date_interval, is_fiscal_period, normalize_date
 from .text_utils import contains_seq, entity_tokens, topic_aliases
 from .types import CONTEXT_KEYS, ClaimCandidate, ComparisonResult, ContextState
-from .vocabulary import AMBIGUOUS_CURRENCIES, MARKED_BASES
+from .vocabulary import AMBIGUOUS_CURRENCIES, MARKED_BASES, region_level
 
 CONTEXT_LABELS: dict[str, str] = {
     "geography": "Region",
@@ -82,12 +82,49 @@ def _norm_ctx(key: str, v: str) -> str:
 
 
 def _period_state(a: str, b: str) -> ContextState:
+    fa, fb = is_fiscal_period(a), is_fiscal_period(b)
+    if fa or fb:
+        if fa and fb:
+            state = compare_fiscal(a, b)
+            return "same" if state == "same" else "different"
+        return "different"  # fiscal vs calendar period: never assumed to coincide
     da, db = normalize_date(a), normalize_date(b)
     ia = date_interval(da.as_details()) if da.status == "normalized" else None
     ib = date_interval(db.as_details()) if db.status == "normalized" else None
     if ia and ib:
         return "same" if ia[0] <= ib[1] and ib[0] <= ia[1] else "different"
     return "same" if a.strip().casefold() == b.strip().casefold() else "different"
+
+
+def _geography_note(a: str, b: str) -> str:
+    """Explain a geography mismatch across region levels ("California" vs "US")."""
+    (la, pa), (lb, pb) = region_level(a), region_level(b)
+    if "unknown" in (la, lb) or la == lb:
+        return ""
+    note = f": different region levels ({la} vs {lb})"
+    if pa == b or pb == a:
+        inner, outer = (a, b) if pa == b else (b, a)
+        note += (f"; {inner} is part of {outer}, so a value for one does not establish the "
+                 "value for the other")
+    return note
+
+
+def _fiscal_period_issue(pa: str | None, pb: str | None) -> tuple[str, str] | None:
+    """Fiscal vs calendar periods are never compared; mixed fiscal conventions need review."""
+    if not pa or not pb:
+        return None
+    fa, fb = is_fiscal_period(pa), is_fiscal_period(pb)
+    if fa != fb:
+        fiscal, cal = (pa, pb) if fa else (pb, pa)
+        reason = (f"Period mismatch: fiscal period {fiscal} vs calendar period {cal}; a "
+                  "fiscal year cannot be mapped to calendar dates without the "
+                  "organisation's fiscal-year definition")
+        return "not_comparable", reason
+    if fa and fb and compare_fiscal(pa, pb) == "unknown":
+        reason = (f"Fiscal periods use different labelling conventions ({pa} vs {pb}); "
+                  "they cannot be aligned without the organisation's fiscal calendar")
+        return "needs_review", reason
+    return None
 
 
 def context_check(a: ClaimCandidate, b: ClaimCandidate,
@@ -155,8 +192,8 @@ def unit_check(a: ClaimCandidate, b: ClaimCandidate) -> UnitCheck:
         for x, y in ((a.unit, b.unit), (b.unit, a.unit)):
             if x in AMBIGUOUS_CURRENCIES and y in AMBIGUOUS_CURRENCIES[x]:
                 return UnitCheck("matched", f"Currency '{x}' assumed compatible with {y}",
-                                 [f"Currency symbol '{x}' does not identify a single currency; "
-                                  f"compared against {y} without conversion."])
+                                 [(f"Currency symbol '{x}' does not identify a single "
+                                   f"currency; compared against {y} without conversion.")])
         return UnitCheck("not_comparable",
                          f"Different currencies ({a.unit} vs {b.unit}); currency conversion is "
                          "never performed")
@@ -208,8 +245,15 @@ def match_claims(a: ClaimCandidate, b: ClaimCandidate, *, config: EngineConfig |
         for k in diffs:
             va = a.context.get(k) or "unstated"
             vb = b.context.get(k) or "unstated"
-            parts.append(f"{CONTEXT_LABELS[k]} differs ({va} vs {vb})")
+            part = f"{CONTEXT_LABELS[k]} differs ({va} vs {vb})"
+            if k == "geography":
+                part += _geography_note(va, vb)
+            parts.append(part)
         return result("not_comparable", "; ".join(parts))
+    if not ignore_period:
+        period = _fiscal_period_issue(a.context.get("period"), b.context.get("period"))
+        if period is not None:
+            return result(*period)
     uc = unit_check(a, b)
     if uc.status != "matched":
         return result(uc.status, uc.reason)

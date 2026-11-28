@@ -1,10 +1,8 @@
 """Shared API schema pieces: pagination envelope and literal types (docs/api.md)."""
 
-from typing import Generic, Literal, TypeVar
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
-
-T = TypeVar("T")
 
 #: Upper bound for ``?limit=`` on every list endpoint.
 MAX_PAGE_LIMIT = 100
@@ -49,14 +47,14 @@ class RequestModel(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
 
-class Page(ApiModel, Generic[T]):
+class Page[T](ApiModel):
     items: list[T]
     total: int
     limit: int
     offset: int
 
 
-class ItemList(ApiModel, Generic[T]):
+class ItemList[T](ApiModel):
     items: list[T]
 
 

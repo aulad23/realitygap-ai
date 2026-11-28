@@ -430,7 +430,24 @@ _ORD = r"(?:st|nd|rd|th)?"
 _QUARTER_WORDS = {"first": 1, "second": 2, "third": 3, "fourth": 4, "1st": 1, "2nd": 2,
                   "3rd": 3, "4th": 4}
 
+#: "FY", "FY ", "FY'", "fiscal ", "fiscal year ", "financial year "
+_FY = r"(?:FY\s?|(?:fiscal|financial)\s+(?:year\s+)?)'?"
+_FY_NUM = r"(\d{4}|\d{2})"
+
 _DATE_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
+    # fiscal periods first: they never map to calendar dates and must win overlaps
+    # ("FY2025 Q3" is not calendar "2025 Q3")
+    ("fiscal_span", re.compile(r"\b" + _FY + _FY_NUM + r"\s?[-/–]\s?" + _FY_NUM + r"(?![\d\w])",
+                               re.IGNORECASE)),
+    ("fiscal_quarter", re.compile(r"\bQ([1-4])\s*(?:of\s+)?" + _FY + _FY_NUM + r"(?!\d)",
+                                  re.IGNORECASE)),
+    ("fiscal_quarter_rev", re.compile(r"\b" + _FY + _FY_NUM + r"\s*[-/ ]?\s*Q([1-4])\b",
+                                      re.IGNORECASE)),
+    ("fiscal_quarter_mid", re.compile(r"\b(?:fiscal|financial)\s+Q([1-4])\s*(?:of\s+)?'?"
+                                      + _FY_NUM + r"(?!\d)", re.IGNORECASE)),
+    ("fiscal", re.compile(r"\b" + _FY + _FY_NUM + r"(?!\d)", re.IGNORECASE)),
+    ("fiscal_rev", re.compile(r"(?<![\d.])((?:19|20)\d{2})\s+(?:fiscal|financial)\s+year\b",
+                              re.IGNORECASE)),
     ("iso_day", re.compile(r"(?<![\d.])(\d{4})-(\d{1,2})-(\d{1,2})(?![\d])")),
     ("dmy", re.compile(r"(?<!\d)(\d{1,2})" + _ORD + r"\s+(?:of\s+)?(" + _MONTH_RE
                        + r")\.?,?\s+(\d{4})(?!\d)", re.IGNORECASE)),
@@ -444,8 +461,6 @@ _DATE_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("half", re.compile(r"\bH([12])\s*[-/ ]?\s*(\d{4})(?!\d)", re.IGNORECASE)),
     ("half_words", re.compile(r"\b(?:the\s+)?(first|second)\s+half\s+(?:of\s+)?(\d{4})(?!\d)",
                               re.IGNORECASE)),
-    ("fiscal", re.compile(r"\b(?:FY\s?|fiscal\s+(?:year\s+)?)'?(\d{4}|\d{2})(?!\d)",
-                          re.IGNORECASE)),
     ("my", re.compile(r"\b(" + _MONTH_RE + r")\.?,?\s+(?:of\s+)?(\d{4})(?!\d)", re.IGNORECASE)),
     ("iso_month", re.compile(r"(?<![\d.])(\d{4})-(\d{2})(?![\d-])")),
     ("fuzzy_year", re.compile(r"\b(early|mid|late|end of|beginning of|start of)[- ]"
@@ -524,11 +539,23 @@ def _date_from(kind: str, g: tuple[str, ...], raw: str) -> NormalizedDate:
         m1, m6 = (1, 6) if h == 1 else (7, 12)
         return NormalizedDate(raw, f"{y:04d}-H{h}", "half", _iso(y, m1, 1),
                               _iso(y, m6, _month_end(y, m6)))
-    if kind == "fiscal":
-        yy = g[0]
-        y = int(yy) if len(yy) == 4 else 2000 + int(yy)
-        # fiscal years do not map to calendar dates without the company's FY definition
-        return NormalizedDate(raw, f"FY{y:04d}", "fiscal_year", None, None)
+    if kind.startswith("fiscal"):
+        # fiscal periods do not map to calendar dates without the organisation's FY
+        # definition: a label is kept (FY2025, FY2025-Q3, FY2025/26), start/end stay None
+        def year(tok: str) -> int:
+            return int(tok) if len(tok) == 4 else 2000 + int(tok)
+        if kind == "fiscal_span":
+            y1, y2 = year(g[0]), year(g[1])
+            if y2 != y1 + 1:
+                return bad
+            return NormalizedDate(raw, f"FY{y1:04d}/{y2 % 100:02d}", "fiscal_year", None, None)
+        if kind in ("fiscal_quarter", "fiscal_quarter_mid"):
+            q, y = int(g[0]), year(g[1])
+            return NormalizedDate(raw, f"FY{y:04d}-Q{q}", "fiscal_quarter", None, None)
+        if kind == "fiscal_quarter_rev":
+            y, q = year(g[0]), int(g[1])
+            return NormalizedDate(raw, f"FY{y:04d}-Q{q}", "fiscal_quarter", None, None)
+        return NormalizedDate(raw, f"FY{year(g[0]):04d}", "fiscal_year", None, None)
     if kind == "fuzzy_year":
         y = int(g[1])
         return NormalizedDate(raw, f"{y:04d}", "year", _iso(y, 1, 1), _iso(y, 12, 31),
@@ -643,6 +670,51 @@ def normalize_value(raw: str, *, value_type: str | None = None, attribute: str |
     norm = normalize_text(text)
     return NormalizedValue("text", norm or None, None, None,
                            "normalized" if norm else "raw", text, None, {"kind": "text"})
+
+
+_FISCAL_LABEL = re.compile(r"^FY(\d{4})(?:/(\d{2}))?(?:-Q([1-4]))?$")
+
+
+def fiscal_period(label: str | None) -> tuple[int, bool, int | None] | None:
+    """Parse a normalised fiscal label -> ``(year, is_span, quarter)``; None if not fiscal.
+
+    Accepts the labels produced by :func:`normalize_date` (``FY2025``, ``FY2025-Q3``,
+    ``FY2025/26``) or any raw fiscal expression ("fiscal 2025", "FY25").
+    """
+    if not label:
+        return None
+    m = _FISCAL_LABEL.match(label.strip())
+    if m is None:
+        d = normalize_date(label)
+        if d.status != "normalized" or not (d.precision or "").startswith("fiscal") \
+                or d.value is None:
+            return None
+        m = _FISCAL_LABEL.match(d.value)
+        if m is None:
+            return None
+    return int(m.group(1)), m.group(2) is not None, int(m.group(3)) if m.group(3) else None
+
+
+def is_fiscal_period(label: str | None) -> bool:
+    return fiscal_period(label) is not None
+
+
+def compare_fiscal(a: str, b: str) -> str:
+    """``same`` / ``different`` / ``unknown`` for two fiscal labels.
+
+    Labels in different conventions (single-year "FY2026" vs span "FY2025/26") cannot be
+    related without the organisation's fiscal calendar -> ``unknown``.
+    """
+    fa, fb = fiscal_period(a), fiscal_period(b)
+    if fa is None or fb is None:
+        return "unknown"
+    if fa[1] != fb[1]:
+        return "unknown"
+    if fa[0] != fb[0]:
+        return "different"
+    if fa[2] is not None and fb[2] is not None and fa[2] != fb[2]:
+        return "different"
+    return "same"
 
 
 def date_interval(details: dict[str, Any]) -> tuple[date, date] | None:

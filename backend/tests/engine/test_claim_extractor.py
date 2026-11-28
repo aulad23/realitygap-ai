@@ -46,8 +46,8 @@ SAMPLE_TEXTS = [
     "The Acme Model X weighs 4.8 kg and costs $499.",
     "As of April 2026, the Model X costs $499 in the US, while in the EU it costs €549.",
     "Specifications\nWeight: 4.8 kg (10.6 lb)\nShipping weight: 6.2 kg\nPrice (US): $499",
-    "| Model | Weight | Price |\n|---|---|---|\n| Model X | 4.8 kg | $499 |\n"
-    "| Model X Pro | 5.2 kg | $699 |",
+    ("| Model | Weight | Price |\n|---|---|---|\n| Model X | 4.8 kg | $499 |\n"
+     "| Model X Pro | 5.2 kg | $699 |"),
     "In 2024, Springfield had a population of about 1.2 million residents.",
     "Acme Corp. is headquartered in Austin, Texas. Its CEO is Jane Doe.",
     "The Model X was released on 10 April 2026.   It weighs 4.8 kg.",
@@ -87,8 +87,8 @@ def test_published_at_comes_only_from_source():
 def test_as_of_qualifier_and_geography():
     cs = claims("As of April 2026, the Model X costs $499 in the US, while in the EU it costs "
                 "€549.")
-    us = [c for c in cs if c.unit == "$"][0]
-    eu = [c for c in cs if c.unit == "EUR"][0]
+    us = next(c for c in cs if c.unit == "$")
+    eu = next(c for c in cs if c.unit == "EUR")
     assert us.context["geography"] == "US" and eu.context["geography"] == "EU"
     assert us.context["period"] == eu.context["period"] == "2026-04"
     assert us.valid_from == "2026-04"
@@ -107,8 +107,8 @@ def test_version_qualifier():
 
 def test_shipping_weight_basis():
     cs = claims("Shipping weight: 6.2 kg\nWeight: 4.8 kg")
-    ship = [c for c in cs if c.value_normalized == 6.2][0]
-    prod = [c for c in cs if c.value_normalized == 4.8][0]
+    ship = next(c for c in cs if c.value_normalized == 6.2)
+    prod = next(c for c in cs if c.value_normalized == 4.8)
     assert ship.attribute == prod.attribute == "weight"
     assert ship.context["measure_basis"] == "shipping"
     assert prod.context["measure_basis"] is None

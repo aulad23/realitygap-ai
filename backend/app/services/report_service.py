@@ -12,14 +12,22 @@ from app.services import presenters
 from app.services.investigation_service import require_investigation
 
 METHOD_LIMITATIONS: tuple[str, ...] = (
-    "Claims are extracted with deterministic, rule-based patterns; claims phrased unusually, "
-    "split across sentences or relying on coreference may be missed.",
-    "Only values explicitly stated in the sources are compared. A claim missing from a source "
-    "is not evidence against it.",
-    "Publication and validity dates are used only when the source states them; no dates are "
-    "inferred.",
-    "Context detection (geography, version, condition, period, method, measure basis) uses "
-    "fixed vocabularies and may not recognise every qualifier.",
+    (
+        "Claims are extracted with deterministic, rule-based patterns; claims phrased unusually, "
+        "split across sentences or relying on coreference may be missed."
+    ),
+    (
+        "Only values explicitly stated in the sources are compared. A claim missing from a source "
+        "is not evidence against it."
+    ),
+    (
+        "Publication and validity dates are used only when the source states them; no dates are "
+        "inferred."
+    ),
+    (
+        "Context detection (geography, version, condition, period, method, measure basis) uses "
+        "fixed vocabularies and may not recognise every qualifier."
+    ),
     "Sources are compared as retrieved at the time shown; they may have changed since.",
 )
 

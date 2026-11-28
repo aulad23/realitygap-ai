@@ -5,7 +5,6 @@ from pathlib import Path
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 
 
@@ -28,6 +27,11 @@ class Settings(BaseSettings):
 
     max_upload_bytes: int = 20 * 1024 * 1024
     max_sources_per_investigation: int = 5
+    # Request-body caps, enforced before the body is read/spooled (Content-Length and streaming).
+    # PDF upload route: max_upload_bytes * max_sources_per_investigation + upload_overhead_bytes.
+    upload_overhead_bytes: int = 64 * 1024
+    # Every other route (JSON bodies).
+    max_request_bytes: int = 1024 * 1024
 
     dev_auth_enabled: bool = True
     dev_user_email: str = "local@localhost"

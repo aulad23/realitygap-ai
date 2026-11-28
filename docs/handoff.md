@@ -31,3 +31,9 @@
 - Extra field `ClaimCandidate.normalization_details: dict` (interval bounds, qualifier, date precision, original unit) → store in claims.context/locator JSON or a details JSON.
 - insufficient_evidence finding may have EMPTY claim_ids (source produced no claims) → finding_claims link must allow zero claims.
 - Known limits: no cross-sentence coreference, fixed geography list, keyword hedging, fiscal years unmapped.
+
+## Round 2 (2026-11-28) — 568 passed, 1 skipped (opt-in Postgres); golden 41/41; Playwright 8/8
+- Engine: cross-sentence coreference, active-voice objects, determiner stripping, states/cities geography, fiscal years; new attribute units_sold.
+- Ingestion: trafilatura primary HTML extractor (BS4 fallback), column-aware PDF reordering, PDF edge-case tests.
+- API: RequestSizeLimitMiddleware (RG_MAX_REQUEST_BYTES), generic unsafe_url messages, Postgres tests via pixeltable-pgserver (RG_TEST_POSTGRES=1).
+- Open: httpx2 migration (install was blocked by permission check), antecedent with 2 entities, fiscal-year table headers.

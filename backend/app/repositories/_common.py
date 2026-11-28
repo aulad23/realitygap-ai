@@ -8,14 +8,12 @@ Conventions:
   another organization is indistinguishable from a missing one (``None`` / empty result).
 """
 
-from typing import Any, TypeVar
+from typing import Any
 
 from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session
 
 from app.core.errors import NotFoundError
-
-T = TypeVar("T")
 
 DEFAULT_LIMIT = 20
 MAX_LIMIT = 200
@@ -38,14 +36,14 @@ def paginate(session: Session, stmt: Select[Any], count_from: Any, *, limit: int
     return rows, int(total)
 
 
-def get_in_org(session: Session, model: type[T], org_id: str, record_id: str) -> T | None:
+def get_in_org[T](session: Session, model: type[T], org_id: str, record_id: str) -> T | None:
     """Fetch ``model`` by id only if it belongs to ``org_id``."""
     return session.execute(
         select(model).where(model.id == record_id, model.organization_id == org_id)  # type: ignore[attr-defined]
     ).scalar_one_or_none()
 
 
-def require_in_org(session: Session, model: type[T], org_id: str, record_id: str) -> T:
+def require_in_org[T](session: Session, model: type[T], org_id: str, record_id: str) -> T:
     record = get_in_org(session, model, org_id, record_id)
     if record is None:
         raise NotFoundError(f"{model.__name__} not found", code="not_found")  # type: ignore[attr-defined]

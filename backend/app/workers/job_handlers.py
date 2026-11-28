@@ -34,6 +34,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.logging import get_logger
+from app.core.sanitize import public_error_message
 from app.core.time import utcnow
 from app.engine import ChunkInput, analyze
 from app.ingestion import (
@@ -197,7 +198,7 @@ def _record_source_failure(
         source_id,
         status=SourceStatus.FAILED,
         error_code=code[:64],
-        error_message=message[:_MAX_SOURCE_ERROR_MESSAGE],
+        error_message=public_error_message(code, message)[:_MAX_SOURCE_ERROR_MESSAGE],
     )
     session.commit()
 
@@ -284,9 +285,8 @@ def ingest_source(session: Session, job: Job, source: Source, deps: HandlerDeps)
         # Unexpected extractor/storage bug for this one document: logged with traceback and
         # surfaced on the source, other sources still run.
         session.rollback()
-        logger.error(
+        logger.exception(
             "source_failed_unexpectedly",
-            exc_info=True,
             extra={"job_id": job.id, "source_id": source_id, "error_type": type(exc).__name__},
         )
         _record_source_failure(
@@ -566,8 +566,8 @@ def run_investigation(session: Session, job: Job, deps: HandlerDeps | None = Non
         return final_job.value
     except Exception as exc:
         session.rollback()
-        logger.error(
-            "job_crashed", exc_info=True, extra={"job_id": job_id, "error_type": type(exc).__name__}
+        logger.exception(
+            "job_crashed", extra={"job_id": job_id, "error_type": type(exc).__name__}
         )
         job = jobs_repo.get_job(session, org_id, job_id) or job
         return _finish_failed(

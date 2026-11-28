@@ -12,7 +12,13 @@ from typing import Any
 
 from .config import EngineConfig
 from .matching import CONTEXT_LABELS, unit_check
-from .normalization import date_interval, normalize_date, normalize_text
+from .normalization import (
+    compare_fiscal,
+    date_interval,
+    is_fiscal_period,
+    normalize_date,
+    normalize_text,
+)
 from .text_utils import jaccard
 from .types import ClaimCandidate, ComparisonResult, FindingResult
 from .vocabulary import ATTRIBUTES_BY_NAME
@@ -171,6 +177,13 @@ def _temporal_state(a: ClaimCandidate, b: ClaimCandidate) -> tuple[str, str | No
     """Return (state, description): state in explicit_different | explicit_same |
     one_sided_different | published_different | none."""
     pa, pb = a.context.get("period"), b.context.get("period")
+    if pa and pb and (is_fiscal_period(pa) or is_fiscal_period(pb)):
+        # fiscal labels are compared as labels (never mapped to calendar dates); mixed
+        # fiscal/calendar pairs are already not_comparable in matching
+        state = compare_fiscal(pa, pb)
+        if state == "different":
+            return "explicit_different", f"{pa} vs {pb}"
+        return ("explicit_same", None) if state == "same" else ("none", None)
     if pa and pb:
         ia, ib = _period_interval(pa), _period_interval(pb)
         if ia and ib:

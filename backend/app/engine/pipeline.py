@@ -151,8 +151,8 @@ def analyze(chunks: list[ChunkInput], *, topic: str, config: EngineConfig | None
                 f"{topic}.",
                 [], "No claim with a verifiable excerpt could be extracted from this source",
                 {"attribute": None, "subject": topic, "source_id": sid},
-                ["The source may discuss the topic in a form the rule-based extractor does "
-                 "not recognise. Human review required."], {}))
+                [("The source may discuss the topic in a form the rule-based extractor "
+                  "does not recognise. Human review required.")], {}))
 
     order = {t: i for i, t in enumerate(CLASSIFICATIONS)}
     findings.sort(key=lambda f: (str(f.comparison_inputs.get("attribute") or "~"),

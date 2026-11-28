@@ -62,3 +62,9 @@ def org_a(session: Session) -> tuple[Organization, User]:
 @pytest.fixture
 def org_b(session: Session) -> tuple[Organization, User]:
     return make_org_with_owner(session, "Org B")
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    config.addinivalue_line(
+        "markers", "postgres: opt-in PostgreSQL compatibility tests (RG_TEST_POSTGRES[_URL])"
+    )

@@ -12,10 +12,12 @@ import {
   ErrorBanner,
   inputCls,
   LoadingBlock,
+  PageHeader,
   SectionTitle,
   Spinner,
 } from "@/components/ui";
 import { api, toApiError, type ApiError } from "@/lib/api";
+import { CLASSIFICATION_LABEL } from "@/lib/format";
 import { useAsync } from "@/lib/useAsync";
 import type { ReviewAction } from "@/types/api";
 
@@ -138,6 +140,8 @@ export default function FindingPage() {
           All investigations
         </Link>
       </div>
+
+      <PageHeader title={finding ? `Finding: ${CLASSIFICATION_LABEL[finding.finding_type]}` : "Finding"} />
 
       {error && !finding && (
         <ErrorBanner

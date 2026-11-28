@@ -84,6 +84,8 @@ Settings are read from the environment or from `backend/.env`, with the prefix `
 | `RG_STORAGE_DIR` | `<repo>/storage` | Uploads (`uploads/<org>/<uuid>.pdf`) and raw snapshots |
 | `RG_MAX_UPLOAD_BYTES` | `20971520` | Max size per PDF upload |
 | `RG_MAX_SOURCES_PER_INVESTIGATION` | `5` | Source limit |
+| `RG_UPLOAD_OVERHEAD_BYTES` | `65536` | Multipart overhead allowed on top of `RG_MAX_UPLOAD_BYTES x RG_MAX_SOURCES_PER_INVESTIGATION` for the `POST /investigations/{id}/files` request body |
+| `RG_MAX_REQUEST_BYTES` | `1048576` | Body cap for every other route (JSON). Oversized bodies get `413 too_large` from `Content-Length`, or while streaming when there is no `Content-Length` (chunked), before the body is spooled |
 | `RG_DEV_AUTH_ENABLED` | `true` | Dev auth: `X-RG-User: <email>` header, default `local@localhost` |
 | `RG_DEV_USER_EMAIL` | `local@localhost` | Default dev user |
 | `RG_CORS_ORIGINS` | `["http://localhost:3000"]` | Allowed browser origins (JSON list) |
@@ -105,6 +107,27 @@ npx tsc --noEmit
 npm run build
 ```
 
+### PostgreSQL compatibility check (opt-in, dev only)
+
+The default suite runs on SQLite. `tests/foundation/test_postgres.py` runs `alembic upgrade head`
+(and downgrade/upgrade), the model/migration drift check and the tenant-isolation tests against
+PostgreSQL. It is skipped unless one of these is set:
+
+```powershell
+# a) throw-away embedded server (dev extra: psycopg + pixeltable-pgserver on Windows, pgserver elsewhere)
+.venv\Scripts\python -m pip install -e ".[dev,pgtest]"
+$env:RG_TEST_POSTGRES = "1"
+.venv\Scripts\python -m pytest tests\foundation\test_postgres.py
+
+# b) any real PostgreSQL server (its `public` schema is DROPPED before each test; use a scratch database)
+.venv\Scripts\python -m pip install "psycopg[binary]"
+$env:RG_TEST_POSTGRES_URL = "postgresql+psycopg://user:password@localhost:5432/realitygap_test"
+.venv\Scripts\python -m pytest tests\foundation\test_postgres.py
+```
+
+Verified with the embedded PostgreSQL 16.15 on Windows (Python 3.14): all 14 tests pass. The
+embedded server is a test tool only; do not use it in production.
+
 ## Limitations
 
 - **Claim extraction:** claims are extracted by rules. Unusual phrasing, claims that span
@@ -116,6 +139,12 @@ npm run build
   little text. Scanned PDFs without a text layer have no extractable text (there is no OCR).
   PDF text is extracted with pypdfium2 (Apache-2.0/BSD-3, SaaS-safe; PyMuPDF/AGPL was removed from
   runtime and is test-only). A PDF's creation date is never used as its publication date.
+  PDF layout is heuristic: text columns are re-ordered column by column only when clear columns
+  are detected, table cells are not reconstructed (rows come out space-joined), tables with long
+  sentence cells may be mistaken for columns, rotated pages keep pdfium's order, text clipped
+  outside the page box is skipped, and image-only pages in an otherwise textual PDF only produce a
+  warning. HTML main content is extracted with trafilatura (Apache-2.0) with a BeautifulSoup
+  fallback; unusual page layouts can still lose or keep boilerplate.
 - **Source handling:** at most 5 sources per investigation. robots.txt is respected. URLs that
   are unsafe from their syntax alone (non-http(s) scheme, credentials, literal private or
   loopback IPs, blocked host names) are rejected with 422 when submitted. Hostnames are checked

@@ -355,6 +355,106 @@
       ],
       "expected": [],
       "expect_unverified": true
+    },
+    {
+      "id": "coref_pronoun_resolves_to_variant",
+      "category": "context_mismatch",
+      "topic": "Acme Model X",
+      "attribute": "battery_capacity",
+      "sources": [
+        {"source_id": "A", "label": "Launch news", "chunks": [{"text": "The Model X Pro launched in May. It has a 5,200 mAh battery."}]},
+        {"source_id": "B", "label": "Spec sheet", "chunks": [{"text": "The Model X has a 4,500 mAh battery."}]}
+      ],
+      "expected": ["not_comparable"]
+    },
+    {
+      "id": "coref_ambiguous_antecedent_not_guessed",
+      "category": "unverified",
+      "topic": "Acme Model X",
+      "attribute": "battery_capacity",
+      "sources": [
+        {"source_id": "A", "label": "Launch news", "chunks": [{"text": "Acme launched the Model X Pro in May. It has a 5,200 mAh battery. The Model X weighs 4.8 kg."}]},
+        {"source_id": "B", "label": "Spec sheet", "chunks": [{"text": "The Model X has a 4,500 mAh battery and weighs 4.8 kg."}]}
+      ],
+      "expected": [],
+      "expect_unverified": true
+    },
+    {
+      "id": "conflict_active_voice_price_object",
+      "category": "conflict",
+      "topic": "Acme Model X",
+      "attribute": "price",
+      "sources": [
+        {"source_id": "A", "label": "Press release", "chunks": [{"text": "Acme priced the Model X at $499."}]},
+        {"source_id": "B", "label": "Retailer", "chunks": [{"text": "The Model X costs $599."}]}
+      ],
+      "expected": ["conflict"]
+    },
+    {
+      "id": "conflict_units_sold_object",
+      "category": "conflict",
+      "topic": "Acme Model X",
+      "attribute": "units_sold",
+      "sources": [
+        {"source_id": "A", "label": "Earnings call", "chunks": [{"text": "Acme sold 2 million units of the Model X in 2025."}]},
+        {"source_id": "B", "label": "Market tracker", "chunks": [{"text": "The Model X sold 2.6 million units in 2025."}]}
+      ],
+      "expected": ["conflict"]
+    },
+    {
+      "id": "context_state_vs_country_price",
+      "category": "context_mismatch",
+      "topic": "Acme Model X",
+      "attribute": "price",
+      "sources": [
+        {"source_id": "A", "label": "California store", "chunks": [{"text": "In California, the Model X costs $549."}]},
+        {"source_id": "B", "label": "US store", "chunks": [{"text": "In the US, the Model X costs $499."}]}
+      ],
+      "expected": ["not_comparable"]
+    },
+    {
+      "id": "context_city_vs_city_price",
+      "category": "context_mismatch",
+      "topic": "Acme Model X",
+      "attribute": "price",
+      "sources": [
+        {"source_id": "A", "label": "Tokyo store", "chunks": [{"text": "In Tokyo, the Model X costs ¥80,000."}]},
+        {"source_id": "B", "label": "Osaka store", "chunks": [{"text": "The Model X costs ¥78,000 in Osaka."}]}
+      ],
+      "expected": ["not_comparable"]
+    },
+    {
+      "id": "temporal_fiscal_years",
+      "category": "temporal",
+      "topic": "Globex Corporation",
+      "attribute": "revenue",
+      "sources": [
+        {"source_id": "A", "label": "FY2024 report", "chunks": [{"text": "In FY2024, Globex reported revenue of $4.2 billion."}]},
+        {"source_id": "B", "label": "FY2025 report", "chunks": [{"text": "Globex's FY25 revenue was $5.0 billion."}]}
+      ],
+      "expected": ["outdated_or_temporal_change"]
+    },
+    {
+      "id": "consistent_fiscal_label_forms",
+      "category": "consistent",
+      "topic": "Globex Corporation",
+      "attribute": "revenue",
+      "sources": [
+        {"source_id": "A", "label": "Annual report", "chunks": [{"text": "Globex's FY2025 revenue was $5.0 billion."}]},
+        {"source_id": "B", "label": "Market brief", "chunks": [{"text": "In fiscal 2025, Globex generated revenue of $5.0 billion."}]}
+      ],
+      "expected": ["consistent"]
+    },
+    {
+      "id": "context_fiscal_vs_calendar_year",
+      "category": "context_mismatch",
+      "topic": "Globex Corporation",
+      "attribute": "revenue",
+      "sources": [
+        {"source_id": "A", "label": "Annual report", "chunks": [{"text": "In fiscal 2025, Globex generated revenue of $5.0 billion."}]},
+        {"source_id": "B", "label": "Analyst note", "chunks": [{"text": "In 2025, Globex generated revenue of $5.4 billion."}]}
+      ],
+      "expected": ["not_comparable"]
     }
   ]
 }

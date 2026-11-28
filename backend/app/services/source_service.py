@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from app import schemas
 from app.core.config import settings
 from app.core.errors import AppError, ConflictError, ValidationError
+from app.core.sanitize import public_error_message
 from app.core.security import RequestContext
 from app.ingestion import ExtractionError, IngestionError, validate_pdf_bytes, validate_url
 from app.models import Source, SourceType
@@ -28,7 +29,7 @@ from app.services.investigation_service import require_investigation
 _PLACEHOLDER_PUBLIC_IP = "93.184.216.34"
 PDF_MIME_TYPES = frozenset({"application/pdf", "application/x-pdf"})
 MAX_IDEMPOTENCY_KEY_LENGTH = 100
-_IDEMPOTENCY_KEY_RE = re.compile(r"^[\x21-\x7e]{1,%d}$" % MAX_IDEMPOTENCY_KEY_LENGTH)
+_IDEMPOTENCY_KEY_RE = re.compile(rf"^[\x21-\x7e]{{1,{MAX_IDEMPOTENCY_KEY_LENGTH}}}$")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 
 
@@ -120,7 +121,10 @@ def add_urls(
         try:
             cleaned.append(validate_url(raw, resolver=_placeholder_resolver).url)
         except IngestionError as exc:
-            raise ValidationError(f"URL #{index} rejected: {exc.message}", code=exc.code) from exc
+            raise ValidationError(
+                f"URL #{index} rejected: {public_error_message(exc.code, exc.message)}",
+                code=exc.code,
+            ) from exc
 
     if key is not None:
         replay = _replayed_sources(session, ctx.org_id, investigation_id, key)

@@ -145,23 +145,119 @@ AMBIGUOUS_CURRENCIES: dict[str, tuple[str, ...]] = {
 # Regions (geography context)
 # ---------------------------------------------------------------------------
 
+#: Countries and multi-country regions (matched case-insensitively).
 REGIONS: dict[str, str] = {
     "united states": "US", "united states of america": "US", "usa": "US", "u.s.a.": "US",
     "u.s.": "US", "us": "US", "america": "US",
     "european union": "EU", "eu": "EU", "europe": "Europe", "eurozone": "Eurozone",
     "united kingdom": "UK", "uk": "UK", "u.k.": "UK", "britain": "UK", "great britain": "UK",
-    "england": "England", "germany": "Germany", "france": "France", "italy": "Italy",
+    "england": "England", "scotland": "Scotland", "wales": "Wales",
+    "northern ireland": "Northern Ireland",
+    "germany": "Germany", "france": "France", "italy": "Italy",
     "spain": "Spain", "netherlands": "Netherlands", "japan": "Japan", "china": "China",
     "india": "India", "canada": "Canada", "australia": "Australia", "brazil": "Brazil",
     "mexico": "Mexico", "south korea": "South Korea", "korea": "South Korea",
+    "ireland": "Ireland", "belgium": "Belgium", "switzerland": "Switzerland",
+    "austria": "Austria", "portugal": "Portugal", "sweden": "Sweden", "norway": "Norway",
+    "denmark": "Denmark", "finland": "Finland", "poland": "Poland", "russia": "Russia",
+    "turkey": "Turkey", "israel": "Israel", "saudi arabia": "Saudi Arabia",
+    "united arab emirates": "UAE", "uae": "UAE", "taiwan": "Taiwan", "indonesia": "Indonesia",
+    "thailand": "Thailand", "vietnam": "Vietnam", "philippines": "Philippines",
+    "malaysia": "Malaysia", "singapore": "Singapore", "hong kong": "Hong Kong",
+    "new zealand": "New Zealand", "south africa": "South Africa", "nigeria": "Nigeria",
+    "egypt": "Egypt", "argentina": "Argentina", "chile": "Chile", "colombia": "Colombia",
     "north america": "North America", "latin america": "Latin America", "asia": "Asia",
     "asia pacific": "APAC", "apac": "APAC", "emea": "EMEA", "africa": "Africa",
-    "worldwide": "Global", "globally": "Global", "global": "Global",
+    "middle east": "Middle East", "worldwide": "Global", "globally": "Global",
+    "global": "Global",
 }
+#: US states (+ D.C.) and major world cities, matched CASE-SENSITIVELY in their written
+#: form so ordinary words are never read as places. Names that are ambiguous between
+#: levels are deliberately absent ("Georgia": state or country; bare "Washington": state
+#: or the capital) -- an unrecognised place stays unknown rather than guessed.
+US_STATES: tuple[str, ...] = (
+    "Alabama", "Alaska", "Arizona", "Arkansas", "California", "Colorado", "Connecticut",
+    "Delaware", "Florida", "Hawaii", "Idaho", "Illinois", "Indiana", "Iowa", "Kansas",
+    "Kentucky", "Louisiana", "Maine", "Maryland", "Massachusetts", "Michigan", "Minnesota",
+    "Mississippi", "Missouri", "Montana", "Nebraska", "Nevada", "New Hampshire",
+    "New Jersey", "New Mexico", "New York State", "North Carolina", "North Dakota", "Ohio",
+    "Oklahoma", "Oregon", "Pennsylvania", "Rhode Island", "South Carolina", "South Dakota",
+    "Tennessee", "Texas", "Utah", "Vermont", "Virginia", "Washington State", "West Virginia",
+    "Wisconsin", "Wyoming",
+)
+#: written form -> (canonical name, country)
+CITIES: dict[str, tuple[str, str]] = {
+    "New York City": ("New York City", "US"), "NYC": ("New York City", "US"),
+    "Los Angeles": ("Los Angeles", "US"), "San Francisco": ("San Francisco", "US"),
+    "Chicago": ("Chicago", "US"), "Houston": ("Houston", "US"), "Dallas": ("Dallas", "US"),
+    "Austin": ("Austin", "US"), "Seattle": ("Seattle", "US"), "Boston": ("Boston", "US"),
+    "Miami": ("Miami", "US"), "Atlanta": ("Atlanta", "US"), "Denver": ("Denver", "US"),
+    "Washington, D.C.": ("Washington, D.C.", "US"), "Washington D.C.": ("Washington, D.C.", "US"),
+    "Washington DC": ("Washington, D.C.", "US"),
+    "London": ("London", "UK"), "Manchester": ("Manchester", "UK"),
+    "Edinburgh": ("Edinburgh", "UK"), "Paris": ("Paris", "France"),
+    "Berlin": ("Berlin", "Germany"), "Munich": ("Munich", "Germany"),
+    "Frankfurt": ("Frankfurt", "Germany"), "Hamburg": ("Hamburg", "Germany"),
+    "Madrid": ("Madrid", "Spain"), "Barcelona": ("Barcelona", "Spain"),
+    "Rome": ("Rome", "Italy"), "Milan": ("Milan", "Italy"),
+    "Amsterdam": ("Amsterdam", "Netherlands"), "Brussels": ("Brussels", "Belgium"),
+    "Zurich": ("Zurich", "Switzerland"), "Vienna": ("Vienna", "Austria"),
+    "Stockholm": ("Stockholm", "Sweden"), "Dublin": ("Dublin", "Ireland"),
+    "Lisbon": ("Lisbon", "Portugal"), "Warsaw": ("Warsaw", "Poland"),
+    "Moscow": ("Moscow", "Russia"), "Istanbul": ("Istanbul", "Turkey"),
+    "Dubai": ("Dubai", "UAE"), "Tokyo": ("Tokyo", "Japan"), "Osaka": ("Osaka", "Japan"),
+    "Beijing": ("Beijing", "China"), "Shanghai": ("Shanghai", "China"),
+    "Shenzhen": ("Shenzhen", "China"), "Seoul": ("Seoul", "South Korea"),
+    "Mumbai": ("Mumbai", "India"), "New Delhi": ("New Delhi", "India"),
+    "Delhi": ("Delhi", "India"), "Bangalore": ("Bangalore", "India"),
+    "Bengaluru": ("Bangalore", "India"), "Sydney": ("Sydney", "Australia"),
+    "Melbourne": ("Melbourne", "Australia"), "Toronto": ("Toronto", "Canada"),
+    "Vancouver": ("Vancouver", "Canada"), "Montreal": ("Montreal", "Canada"),
+    "Mexico City": ("Mexico City", "Mexico"), "São Paulo": ("São Paulo", "Brazil"),
+    "Sao Paulo": ("São Paulo", "Brazil"), "Buenos Aires": ("Buenos Aires", "Argentina"),
+    "Johannesburg": ("Johannesburg", "South Africa"), "Cairo": ("Cairo", "Egypt"),
+    "Lagos": ("Lagos", "Nigeria"), "Bangkok": ("Bangkok", "Thailand"),
+    "Jakarta": ("Jakarta", "Indonesia"), "Taipei": ("Taipei", "Taiwan"),
+}
+#: Written state/city forms -> canonical (case-sensitive vocabulary).
+PLACES_CASE_SENSITIVE: dict[str, str] = {
+    **{s: s.removesuffix(" State") for s in US_STATES},
+    **{k: v[0] for k, v in CITIES.items()},
+    "New York": "New York",  # city or state: kept as its own label, never "US"
+}
+
+_SUPRANATIONAL = {"EU", "Europe", "Eurozone", "North America", "Latin America", "Asia",
+                  "APAC", "EMEA", "Africa", "Middle East"}
+_SUBNATIONAL_UK = {"England", "Scotland", "Wales", "Northern Ireland"}
+_STATE_NAMES = frozenset(s.removesuffix(" State") for s in US_STATES)
+
+
+def region_level(canonical: str) -> tuple[str, str | None]:
+    """``(level, parent)`` of a canonical region: global | supranational | country |
+    state | city (or ``unknown`` for free text that is not in the vocabulary)."""
+    if canonical == "Global":
+        return "global", None
+    if canonical in _SUPRANATIONAL:
+        return "supranational", None
+    if canonical in _SUBNATIONAL_UK:
+        return "state", "UK"
+    if canonical in _STATE_NAMES:
+        return "state", "US"
+    for name, country in CITIES.values():
+        if canonical == name:
+            return "city", country
+    if canonical in set(REGIONS.values()):
+        return "country", None
+    return "unknown", None
+
+
 REGION_ADJECTIVES: dict[str, str] = {
     "us": "US", "u.s.": "US", "american": "US", "eu": "EU", "european": "Europe",
     "uk": "UK", "british": "UK", "german": "Germany", "french": "France", "japanese": "Japan",
     "chinese": "China", "indian": "India", "canadian": "Canada", "australian": "Australia",
+    "korean": "South Korea", "brazilian": "Brazil", "mexican": "Mexico", "spanish": "Spain",
+    "italian": "Italy", "dutch": "Netherlands", "swiss": "Switzerland",
+    "californian": "California",
     "global": "Global", "worldwide": "Global", "international": "Global",
 }
 
@@ -201,8 +297,9 @@ ATTRIBUTES: tuple[AttributeDef, ...] = (
         nouns=("retail price", "list price", "msrp", "rrp", "starting price", "sale price",
                "discounted price", "launch price", "price tag", "pricing", "price", "cost"),
         verbs=("is priced at", "priced at", "retails for", "retails at", "sells for",
-               "is on sale for", "on sale for", "starts at", "starting at", "costs", "cost",
-               "is available for", "available for"),
+               "sold for", "sells at", "is on sale for", "on sale for", "starts at",
+               "start at", "starts from", "start from", "starting at", "costs", "cost", "is available for", "available for",
+               "launched at", "launches at", "debuted at", "charges", "charged"),
         dimensions=("currency",),
         basis={"sale price": "sale", "discounted price": "sale", "on sale for": "sale",
                "is on sale for": "sale", "list price": "list", "msrp": "list", "rrp": "list"},
@@ -303,6 +400,12 @@ ATTRIBUTES: tuple[AttributeDef, ...] = (
                "staff"),
         verbs=("employs", "employed"),
         right_nouns=("employees", "staff", "workers", "people"),
+        dimensions=("count",),
+    ),
+    AttributeDef(
+        "units_sold", "units sold",
+        nouns=("units sold", "unit sales", "sales volume", "unit shipments"),
+        right_nouns=("units sold", "copies sold", "unit sales"),
         dimensions=("count",),
     ),
     AttributeDef(

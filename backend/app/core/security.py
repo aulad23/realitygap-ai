@@ -7,6 +7,7 @@ from the user's membership - never from client-supplied organization ids.
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Annotated
 
 from fastapi import Depends, Request
 from sqlalchemy.orm import Session
@@ -45,7 +46,7 @@ def resolve_context(session: Session, header_email: str | None) -> RequestContex
 
     email = (header_email or "").strip().lower()
     if not email:
-        org, user = ensure_local_dev_context(session)
+        _org, user = ensure_local_dev_context(session)
         session.commit()
         email = user.email
 
@@ -60,7 +61,7 @@ def resolve_context(session: Session, header_email: str | None) -> RequestContex
 
 
 def get_request_context(
-    request: Request, session: Session = Depends(get_session)
+    request: Request, session: Annotated[Session, Depends(get_session)]
 ) -> RequestContext:
     """FastAPI dependency returning the authenticated ``RequestContext``."""
     context = resolve_context(session, request.headers.get(USER_HEADER))
@@ -72,7 +73,9 @@ def require_role(*roles: str | Role) -> Callable[..., RequestContext]:
     """Dependency factory: allow only the listed roles (exact match)."""
     allowed = {Role(r).value for r in roles}
 
-    def dependency(context: RequestContext = Depends(get_request_context)) -> RequestContext:
+    def dependency(
+        context: Annotated[RequestContext, Depends(get_request_context)],
+    ) -> RequestContext:
         if context.role not in allowed:
             raise ForbiddenError("Insufficient role for this action", code="forbidden")
         return context
@@ -83,7 +86,9 @@ def require_role(*roles: str | Role) -> Callable[..., RequestContext]:
 def require_min_role(minimum: str | Role) -> Callable[..., RequestContext]:
     """Dependency factory: allow ``minimum`` and any higher role (viewer < analyst < admin < owner)."""
 
-    def dependency(context: RequestContext = Depends(get_request_context)) -> RequestContext:
+    def dependency(
+        context: Annotated[RequestContext, Depends(get_request_context)],
+    ) -> RequestContext:
         if not has_min_role(context.role, minimum):
             raise ForbiddenError("Insufficient role for this action", code="forbidden")
         return context

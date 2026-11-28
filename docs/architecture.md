@@ -29,6 +29,15 @@ Next.js UI ──HTTP/JSON──▶ FastAPI (app/api/v1, thin routers)
   returns the original result. Sources use the per-item key `<key>:<i>`, runs use the job key
   `run:<key>`. A run request without a key returns the investigation's active job if one
   exists.
+- **Request size limits:** `RequestSizeLimitMiddleware` (`app/core/request_limits.py`) rejects a
+  body with `413 too_large` before the framework spools it: from `Content-Length` when present,
+  otherwise while the body streams. The PDF upload route allows `RG_MAX_UPLOAD_BYTES x
+  RG_MAX_SOURCES_PER_INVESTIGATION + RG_UPLOAD_OVERHEAD_BYTES`; other routes `RG_MAX_REQUEST_BYTES`.
+  Per-file limits are still checked in `source_service`.
+- **Error message hygiene:** `unsafe_url` failures caused by DNS resolution never include the
+  resolved address in API responses or `sources.error_message`
+  (`app/core/sanitize.py`: "URL resolves to a non-public network address"); the original text is
+  only logged at DEBUG.
 - **Audit events:** recorded for investigation create, delete and run request, source
   additions, reviews and organization creation.
 

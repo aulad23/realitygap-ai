@@ -31,9 +31,7 @@ def review_finding(
     previous = finding.status
     if action is ReviewAction.FALSE_MATCH:
         new_status = FindingStatus.DISMISSED
-    elif action is ReviewAction.CONFIRM_CONTEXT:
-        new_status = FindingStatus.REVIEWED
-    elif previous == FindingStatus.OPEN.value:
+    elif action is ReviewAction.CONFIRM_CONTEXT or previous == FindingStatus.OPEN.value:
         new_status = FindingStatus.REVIEWED
     else:
         new_status = FindingStatus(previous)
