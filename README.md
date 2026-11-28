@@ -114,6 +114,8 @@ npm run build
   evidence against it. Dates are never inferred.
 - **Rendering:** JavaScript is not executed, so pages that render content client-side yield
   little text. Scanned PDFs without a text layer have no extractable text (there is no OCR).
+  PDF text is extracted with pypdfium2 (Apache-2.0/BSD-3, SaaS-safe; PyMuPDF/AGPL was removed from
+  runtime and is test-only). A PDF's creation date is never used as its publication date.
 - **Source handling:** at most 5 sources per investigation. robots.txt is respected. URLs that
   are unsafe from their syntax alone (non-http(s) scheme, credentials, literal private or
   loopback IPs, blocked host names) are rejected with 422 when submitted. Hostnames are checked

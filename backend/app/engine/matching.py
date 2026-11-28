@@ -92,7 +92,7 @@ def _period_state(a: str, b: str) -> ContextState:
 
 def context_check(a: ClaimCandidate, b: ClaimCandidate,
                   *, ignore_period: bool = False) -> dict[str, ContextState]:
-    """Per context key: same / different / unknown (key omitted when neither side states it).
+    """Per context key: same / different / unknown (unknown also when neither side states it).
 
     A *marked* measure basis (shipping, package, gross, sale, quarterly ...) against an
     unstated basis is "different": "shipping weight" is not the same quantity as "weight".
@@ -103,6 +103,7 @@ def context_check(a: ClaimCandidate, b: ClaimCandidate,
             continue
         va, vb = a.context.get(key), b.context.get(key)
         if va is None and vb is None:
+            out[key] = "unknown"  # not stated by either source: surfaced, never assumed same
             continue
         if va is not None and vb is not None:
             if key == "period":

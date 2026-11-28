@@ -124,6 +124,16 @@ export default function FindingPage() {
         <button type="button" className={btnSecondary} onClick={() => router.back()}>
           &larr; Back
         </button>
+        {finding && (
+          <>
+            <Link href={`/investigations/${finding.investigation_id}`} className="text-sm font-medium text-indigo-800 underline underline-offset-2">
+              Investigation
+            </Link>
+            <Link href={`/investigations/${finding.investigation_id}/report`} className="text-sm font-medium text-indigo-800 underline underline-offset-2">
+              Report
+            </Link>
+          </>
+        )}
         <Link href="/investigations" className="text-sm font-medium text-indigo-800 underline underline-offset-2">
           All investigations
         </Link>

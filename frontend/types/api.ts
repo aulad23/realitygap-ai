@@ -140,6 +140,7 @@ export interface Claim {
 
 export interface Finding {
   id: string;
+  investigation_id: string;
   finding_type: Classification;
   severity: Severity;
   summary: string;

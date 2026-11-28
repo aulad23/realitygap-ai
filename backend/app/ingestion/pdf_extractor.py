@@ -1,9 +1,11 @@
 """PDF -> per-page text blocks.
 
-LICENSE NOTE: PyMuPDF (``pymupdf``) is licensed under AGPL-3.0 (or a commercial license).
-All PyMuPDF usage is confined to the small ``_read_pdf`` backend function below so it can be
-replaced with a permissively licensed library (e.g. pypdf / pdfminer.six / pypdfium2) before
-any distribution or hosted deployment that would trigger AGPL obligations.
+Text extraction uses ``pypdfium2`` (Apache-2.0 / BSD-3-Clause bindings to Google's PDFium), which is
+permissive and safe for hosted / SaaS deployment. All library usage is confined to the small
+``_read_pdf`` backend function below so the PDF engine stays swappable.
+
+The PDF ``CreationDate`` is file-creation metadata, not a publication date, so it is never used as
+``published_at``; it only produces an informational warning.
 
 OCR is out of scope for the MVP: scanned / image-only PDFs raise ``ExtractionError('no_text')``.
 """
@@ -41,33 +43,53 @@ def validate_pdf_bytes(data: bytes, *, max_bytes: int = 20_000_000) -> None:
         raise ExtractionError("bad_pdf", "file does not look like a PDF (missing %PDF- signature)")
 
 
+_BLANK_LINE_SPLIT = re.compile(r"\n[ \t]*\n+")
+_PDFIUM_ERR_PASSWORD = 4  # FPDF_ERR_PASSWORD
+
+
+def _page_blocks(text: str) -> list[str]:
+    """Split one page's text into paragraph-ish blocks on blank lines (line breaks are kept)."""
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    return [part for part in _BLANK_LINE_SPLIT.split(text) if part.strip()]
+
+
 def _read_pdf(data: bytes, max_pages: int) -> _RawPdf:
-    """PyMuPDF backend. Swap this function to change PDF library."""
-    import pymupdf  # AGPL-3.0, see module docstring
+    """pypdfium2 backend (Apache-2.0 / BSD-3). Swap this function to change PDF library."""
+    import pypdfium2 as pdfium
 
     try:
-        doc = pymupdf.open(stream=data, filetype="pdf")
+        doc = pdfium.PdfDocument(data)
+    except pdfium.PdfiumError as exc:
+        if getattr(exc, "err_code", None) == _PDFIUM_ERR_PASSWORD:
+            raise ExtractionError("encrypted_pdf", "PDF is password protected") from exc
+        raise ExtractionError("bad_pdf", f"PDF could not be opened: {type(exc).__name__}") from exc
     except Exception as exc:
         raise ExtractionError("bad_pdf", f"PDF could not be opened: {type(exc).__name__}") from exc
     try:
-        if doc.needs_pass:
-            raise ExtractionError("encrypted_pdf", "PDF is password protected")
-        meta = doc.metadata or {}
+        total = len(doc)
+        try:
+            meta = doc.get_metadata_dict(skip_empty=True)
+        except Exception:
+            meta = {}
         pages: list[list[str]] = []
         try:
-            for index in range(min(doc.page_count, max_pages)):
-                page = doc.load_page(index)
-                raw_blocks = page.get_text("blocks", sort=True)
-                pages.append([str(b[4]) for b in raw_blocks if len(b) >= 7 and b[6] == 0])
-        except ExtractionError:
-            raise
+            for index in range(min(total, max_pages)):
+                page = doc[index]
+                textpage = None
+                try:
+                    textpage = page.get_textpage()
+                    pages.append(_page_blocks(textpage.get_text_bounded()))
+                finally:
+                    if textpage is not None:
+                        textpage.close()
+                    page.close()
         except Exception as exc:
             raise ExtractionError("bad_pdf", f"PDF text extraction failed: {type(exc).__name__}") from exc
         return _RawPdf(
-            title=meta.get("title"),
-            creation_date=meta.get("creationDate"),
+            title=meta.get("Title"),
+            creation_date=meta.get("CreationDate"),
             pages=pages,
-            total_pages=doc.page_count,
+            total_pages=total,
         )
     finally:
         doc.close()
@@ -138,10 +160,13 @@ def extract_pdf(data: bytes, *, max_pages: int = MAX_PAGES) -> ExtractedDocument
             "PDF has no extractable text (likely scanned images); OCR is out of scope for the MVP",
         )
     title = _WS.sub(" ", raw.title).strip() if raw.title else None
+    created = _pdf_date_to_iso(raw.creation_date)
+    if created:
+        warnings.append(f"PDF creation date ({created}) is not treated as a publication date")
     return ExtractedDocument(
         title=title or None,
         publisher=None,
-        published_at=_pdf_date_to_iso(raw.creation_date),
+        published_at=None,  # file-creation metadata is not a publication date
         blocks=blocks,
         warnings=warnings,
     )

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import pymupdf
+import pymupdf  # test-only (AGPL): generates fixture PDFs; app code uses pypdfium2
 import pytest
 
 from app.ingestion import ExtractionError, extract_pdf, validate_pdf_bytes
@@ -36,12 +36,13 @@ def test_multi_page_numbers_are_one_based() -> None:
     assert [b.page_number for b in doc.blocks] == sorted(b.page_number for b in doc.blocks)
 
 
-def test_metadata_title_and_date_only_when_present() -> None:
+def test_metadata_title_used_but_creation_date_is_not_published_at() -> None:
     data = make_pdf(["Hello world text"], title="Spec Sheet", creation="D:20240301120000+00'00'")
     doc = extract_pdf(data)
     assert doc.title == "Spec Sheet"
-    assert doc.published_at == "2024-03-01"
+    assert doc.published_at is None
     assert doc.publisher is None
+    assert any("2024-03-01" in w and "not treated as a publication date" in w for w in doc.warnings)
 
 
 def test_no_metadata_gives_none() -> None:
@@ -51,8 +52,10 @@ def test_no_metadata_gives_none() -> None:
 
 
 @pytest.mark.parametrize("raw", ["D:2024", "D:202403", "garbage", "D:20241345"])
-def test_partial_or_invalid_pdf_dates_are_not_guessed(raw: str) -> None:
-    assert extract_pdf(make_pdf(["Hello world text"], creation=raw)).published_at is None
+def test_partial_or_invalid_pdf_dates_give_no_published_at_or_warning(raw: str) -> None:
+    doc = extract_pdf(make_pdf(["Hello world text"], creation=raw))
+    assert doc.published_at is None
+    assert not any("creation date" in w for w in doc.warnings)
 
 
 def test_blank_page_in_middle_gives_warning_not_error() -> None:

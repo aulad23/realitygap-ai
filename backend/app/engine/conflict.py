@@ -232,8 +232,11 @@ def classify(a: ClaimCandidate, b: ClaimCandidate, comparison: ComparisonResult,
     limitations: list[str] = []
     for key, state in comparison.context_check.items():
         if state == "unknown":
-            missing = la if a.context.get(key) is None else lb
-            limitations.append(f"{CONTEXT_LABELS[key]}: unknown in '{missing}'")
+            if a.context.get(key) is None and b.context.get(key) is None:
+                limitations.append(f"{CONTEXT_LABELS[key]}: not stated in either source")
+            else:
+                missing = la if a.context.get(key) is None else lb
+                limitations.append(f"{CONTEXT_LABELS[key]}: unknown in '{missing}'")
     lin = lineage_limitation(a, b, config)
     if lin:
         limitations.append(lin)

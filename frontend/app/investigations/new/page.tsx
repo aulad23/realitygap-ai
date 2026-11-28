@@ -50,7 +50,11 @@ export default function NewInvestigationPage() {
   const total = cleanUrls.length + files.length;
   const badUrls = cleanUrls.filter((u) => !validUrl(u));
   const dupUrls = cleanUrls.length !== new Set(cleanUrls).size;
-  const locked = submitting || createdId !== null;
+  // Once the investigation exists its details are fixed; sources stay editable until their step succeeds,
+  // so a rejected URL (e.g. unsafe) can be corrected before retrying.
+  const detailsLocked = submitting || createdId !== null;
+  const urlsLocked = submitting || urlsAdded;
+  const filesLocked = submitting || filesAdded;
 
   const problems: string[] = [];
   if (!title.trim()) problems.push("Enter a title.");
@@ -136,7 +140,7 @@ export default function NewInvestigationPage() {
               <label htmlFor="title" className="mb-1 block text-sm font-medium text-slate-900">
                 Title <span aria-hidden="true">*</span>
               </label>
-              <input id="title" className={inputCls} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} required disabled={locked} />
+              <input id="title" className={inputCls} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} required disabled={detailsLocked} />
             </div>
             <div>
               <label htmlFor="topic" className="mb-1 block text-sm font-medium text-slate-900">
@@ -150,7 +154,7 @@ export default function NewInvestigationPage() {
                 maxLength={300}
                 required
                 aria-describedby="topic-help"
-                disabled={locked}
+                disabled={detailsLocked}
               />
               <p id="topic-help" className="mt-1 text-xs text-slate-700">
                 What the sources are about, for example &ldquo;Battery life of the X200 phone&rdquo;.
@@ -160,7 +164,7 @@ export default function NewInvestigationPage() {
               <label htmlFor="notes" className="mb-1 block text-sm font-medium text-slate-900">
                 Notes <span className="font-normal text-slate-700">(optional)</span>
               </label>
-              <textarea id="notes" className={inputCls} rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} disabled={locked} />
+              <textarea id="notes" className={inputCls} rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} disabled={detailsLocked} />
             </div>
           </div>
         </Card>
@@ -176,7 +180,7 @@ export default function NewInvestigationPage() {
             Add {MIN_SOURCES} to {MAX_SOURCES} sources in total, as web URLs, PDF files, or both.
           </p>
 
-          <fieldset disabled={locked} className="space-y-2">
+          <fieldset disabled={urlsLocked} className="space-y-2">
             <legend className="mb-1 text-sm font-medium text-slate-900">Web page URLs</legend>
             {urls.map((u, i) => {
               const invalid = u.trim() !== "" && !validUrl(u.trim());
@@ -224,7 +228,7 @@ export default function NewInvestigationPage() {
             </button>
           </fieldset>
 
-          <fieldset disabled={locked} className="mt-6">
+          <fieldset disabled={filesLocked} className="mt-6">
             <legend className="mb-1 text-sm font-medium text-slate-900">PDF files</legend>
             <label htmlFor="pdfs" className="sr-only">
               Choose PDF files

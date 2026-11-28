@@ -6,11 +6,11 @@
 - SSRF section is strong; phase-by-phase sequence with exit conditions made parallel work possible.
 
 ## Changes / additions recommended (based on research + building it)
-1. **PyMuPDF licence (AGPL-3.0)** — fine locally, but a hosted SaaS must open-source the whole service or buy a commercial licence. Recommend **pypdfium2** (Apache/BSD, comparable accuracy and speed) before public beta. PyMuPDF is isolated in `app/ingestion/pdf_extractor.py::_read_pdf` for an easy swap.
+1. **PyMuPDF licence (AGPL-3.0)** — **DONE.** Replaced by **pypdfium2** (Apache-2.0/BSD-3) in `app/ingestion/pdf_extractor.py::_read_pdf`; `pymupdf` is now a dev-only dependency used by tests to generate fixture PDFs and is never imported by app code.
 2. **HTML extraction** — consider **trafilatura** (Apache-2.0, extracts main text + date/author/site) over raw BeautifulSoup; keep BS4 as fallback.
 3. **Missing from §8 security list**: decompression (gzip) bombs and stacked Content-Encoding — found and fixed in QA. Add to blueprint. Also add an upload request-size cap at the server/proxy level.
 4. **Layout preservation is a correctness requirement, not a detail** — collapsing PDF line breaks glued headings onto sentences and turned the blueprint's own battery example into "not comparable". Fixed; the blueprint should require extractors to preserve line/heading structure.
-5. **PDF CreationDate ≠ publication date** — currently used as `published_at` fallback; it reflects file creation and could cause misleading temporal results. Recommend labelling it `document_created_at` instead.
+5. **PDF CreationDate ≠ publication date** — **DONE.** It is no longer used as `published_at` (PDFs now yield `published_at=None`); extraction adds a warning "PDF creation date (YYYY-MM-DD) is not treated as a publication date". A dedicated `document_created_at` field remains an optional future addition.
 6. **Golden dataset** — 20 cases is a minimum; 32 were built. Add real-world-style messy fixtures (multi-column PDFs, tables, cookie banners) before beta.
 7. **Stack versions (Nov 2026)**: FastAPI 0.165, Pydantic 2.14, SQLAlchemy 2.1, Next.js 16 (Turbopack default, `next lint` removed, async params), Tailwind 4 (CSS-first), Python 3.14 OK. Starlette deprecates httpx in TestClient → plan move to `httpx2`.
 8. **Future LLM adapter** — keep numeric/date comparison rule-based; use small local models only for claim extraction/matching (e.g. NLI cross-encoders, ~3B extractors via Ollama) behind the existing `ClaimExtractor` protocol, measured against the golden set.
