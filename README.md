@@ -10,6 +10,22 @@ from, and compares claims across sources. Each comparison is classified as `conf
 Findings are discrepancies between sources that need human review. They are not truth
 verdicts. The tool never labels a claim "true" or "false".
 
+## Project status
+
+**Active development. Working local MVP.** All blueprint phases (0–8) are implemented and running
+locally. Validation with real-world sources is in progress.
+
+| Check | Result |
+|---|---|
+| Backend tests (pytest) | 568 passed (+ opt-in PostgreSQL suite, 14/14 on PostgreSQL 16) |
+| Golden dataset (hand-labelled cases) | 41/41 |
+| Browser end-to-end (Playwright) | 8/8 |
+| Lint / typecheck (ruff, ESLint, tsc) | clean |
+
+Next steps: test with real-world PDFs and URLs, then real authentication with multi-user
+organizations, then hosted deployment. Design notes and feedback are in
+[docs/blueprint-feedback.md](docs/blueprint-feedback.md).
+
 It is a local-first MVP. It uses no paid APIs or LLMs, and the claim engine is rule-based and
 deterministic. There is no Redis, Celery or vector database: SQLite (or PostgreSQL) holds the
 data and also acts as the job queue.
