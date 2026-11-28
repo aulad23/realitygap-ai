@@ -21,7 +21,7 @@ dependencies = [
 
 [project.optional-dependencies]
 # pymupdf (AGPL) is test-only: used locally to GENERATE fixture PDFs (incl. encrypted); never imported by app code.
-dev = ["pytest>=8", "pytest-cov>=5", "ruff>=0.6", "pymupdf>=1.24"]
+dev = ["pytest>=8", "pytest-cov>=5", "ruff>=0.6", "pymupdf>=1.24", "httpx2>=2.12"]
 # Opt-in PostgreSQL compatibility tests (tests/foundation/test_postgres.py, RG_TEST_POSTGRES=1).
 # psycopg is the driver for any real PostgreSQL URL; the embedded server is dev-only and is only
 # published for some platforms: plain ``pgserver`` (module ``pgserver``) is Linux/macOS only, its
