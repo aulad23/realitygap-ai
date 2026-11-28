@@ -182,7 +182,8 @@ _DATE_LEFT_CUE = re.compile(
                          if ATTRIBUTES_BY_NAME[c.attribute].value_type == "date"),
                         key=lambda p: (-len(p), p))) + r")"
     r"(?:\s+(?:officially|first|globally|initially|worldwide|publicly))?"
-    r"(?P<obj>\s+(?:the\s+|its\s+|their\s+)?[A-Z][\w\-]*(?:\s+[A-Z0-9][\w\-]*){0,4})?"
+    # object must really be capitalised: (?-i:...) stops IGNORECASE turning "on"/"in" into a name
+    r"(?P<obj>\s+(?:the\s+|its\s+|their\s+)?(?-i:[A-Z])[\w\-]*(?:\s+(?-i:[A-Z0-9])[\w\-]*){0,4})?"
     r"\s*(?:(?:is|was|of|:|-|on|in|at|from|since|during|by)\s*)*(?:the\s+)?$",
     re.IGNORECASE,
 )
@@ -709,7 +710,8 @@ def _extract_sentence(sent: Span, ctx: _Ctx, *, fixed_attribute: str | None = No
                     pre = left[:m.start()]
                     obj = m.group("obj")
                     passive = re.search(r"\b(?:was|were|is|are|been|be|will)\s*$", pre,
-                                        re.IGNORECASE)
+                                        re.IGNORECASE) or re.match(
+                        r"(?:was|were|is|are|been|be|will)\b", m.group("cue"), re.IGNORECASE)
                     if obj and cue.kind == "verb" and not passive:
                         subj_raw = obj  # "Acme launched the Model X on ..."
                     else:

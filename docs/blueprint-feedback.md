@@ -15,3 +15,9 @@
 7. **Stack versions (Nov 2026)**: FastAPI 0.165, Pydantic 2.14, SQLAlchemy 2.1, Next.js 16 (Turbopack default, `next lint` removed, async params), Tailwind 4 (CSS-first), Python 3.14 OK. Starlette deprecates httpx in TestClient → plan move to `httpx2`.
 8. **Future LLM adapter** — keep numeric/date comparison rule-based; use small local models only for claim extraction/matching (e.g. NLI cross-encoders, ~3B extractors via Ollama) behind the existing `ClaimExtractor` protocol, measured against the golden set.
 9. **Schedule** — the 4–8 week estimate is realistic for a solo dev; the hardest risk is indeed extraction coverage (known gaps: cross-sentence pronouns, active-voice objects, city/state geography, fiscal years).
+
+## Multi-column / table PDF test (2026-11-28)
+- pypdfium2 reads two-column layouts in column order (no line interleaving); table rows arrive as "Key Value" lines and are extracted.
+- Fixed: passive date sentences ("The Model Y was released on …") were attributed to the topic entity → false release-date conflicts (also "Model X Pro" → "Model X"). Cause: IGNORECASE let the object group capture "on".
+- Fixed: bare "in" now parsed as inches only at end of a value ("Screen size 6.1 in").
+- Still untested: real-world scanned/rotated PDFs, tables with merged cells, footnotes, and three+ column layouts.

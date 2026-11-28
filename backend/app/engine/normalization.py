@@ -127,7 +127,9 @@ _SCALE_RE = (
     r"|(?:k|K|M|B)(?![A-Za-z0-9]))"
 )
 _UNIT_RE = (
-    r"(?:" + _alt(UNITS_WORDS, ignore_case=True) + r"|" + _alt(UNITS_CASE_SENSITIVE) + r")"
+    r"(?:" + _alt(UNITS_WORDS, ignore_case=True) + r"|" + _alt(UNITS_CASE_SENSITIVE) + r""
+    # bare "in" = inch ONLY when it ends the value ("Screen size 6.1 in"), never "4 in the box"
+    r"|in(?=[ \t]*(?:$|\n|[|,;)])))"
     r"(?![A-Za-z0-9])"
 )
 _RANGE_SEP = r"(?:\s*(?:–|—|-)\s*|\s+to\s+)"
@@ -239,6 +241,8 @@ def lookup_unit(token: str | None) -> UnitDef | None:
     if not token:
         return None
     token = token.strip()
+    if token == "in":  # only reachable via the end-of-value rule in _UNIT_RE
+        return UNITS_CASE_SENSITIVE["in."]
     if token in UNITS_CASE_SENSITIVE:
         return UNITS_CASE_SENSITIVE[token]
     return UNITS_WORDS.get(token.lower())
